@@ -5,6 +5,22 @@ export type SourceKind =
   | "user-remote"
   | "public-manifest";
 
+export type SourceConnectionMode =
+  | "browser-copy"
+  | "mounted-folder"
+  | "remote-manifest"
+  | "remote-filesystem"
+  | "device-relay";
+
+export type ImportCacheMode = "stream-only" | "smart-cache" | "wifi-cache" | "keep-offline";
+export type ImportCellularMode = "allow" | "ask" | "defer";
+
+export interface ImportBehaviorPolicy {
+  cacheMode: ImportCacheMode;
+  cellularMode: ImportCellularMode;
+  autoPin: boolean;
+}
+
 export interface Track {
   id: string;
   title: string;
@@ -60,6 +76,7 @@ export interface Source {
   id: string;
   name: string;
   kind: SourceKind;
+  connectionMode: SourceConnectionMode;
   location: string;
   online: boolean;
   priority: number;

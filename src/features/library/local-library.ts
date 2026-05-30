@@ -251,6 +251,7 @@ export const baseSources: Source[] = [
     id: LOCAL_IMPORT_SOURCE_ID,
     name: "Imported From This Device",
     kind: "local-import",
+    connectionMode: "browser-copy",
     location: "IndexedDB media store",
     online: true,
     priority: 0,

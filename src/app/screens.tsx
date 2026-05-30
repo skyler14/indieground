@@ -8,6 +8,7 @@ import {
   Radio,
   Search,
   Server,
+  Settings2,
   ShieldCheck,
   UserRound,
   Wifi,
@@ -15,10 +16,11 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sourceKindLabel } from "../domain/library";
 import { playlists } from "../domain/mock-data";
-import type { UnifiedTrack } from "../domain/models";
+import type { ImportBehaviorPolicy, UnifiedTrack } from "../domain/models";
 import { HierarchyTrackTable } from "../features/library/HierarchyTrackTable";
 import { ImportControls } from "../features/library/ImportControls";
 import { useLocalLibrary } from "../features/library/LocalLibraryProvider";
+import { policyPresets, useSourcePreferences } from "../features/library/SourcePreferencesProvider";
 import { usePlayback } from "../features/playback/PlaybackProvider";
 
 const formatDuration = (seconds: number) => {
@@ -487,10 +489,55 @@ export const SearchPage = () => {
 };
 
 export const DownloadsPage = () => {
-  const { importedStorageMb, importedTracks, unifiedTracks } = useLocalLibrary();
+  const { importedStorageMb, importedTracks, sources, unifiedTracks } = useLocalLibrary();
   const { cacheBudgetMb, pinnedTrackIds, setCacheBudgetMb } = usePlayback();
+  const {
+    applyPolicyToTracks,
+    clearTrackPolicies,
+    defaultPolicy,
+    describeSourceConnection,
+    getEffectivePolicyForSource,
+    getPolicyPresetLabel,
+    updateDefaultPolicy,
+    updateSourcePolicy,
+  } = useSourcePreferences();
+  const [selectedTrackIds, setSelectedTrackIds] = useState<string[]>([]);
+  const [policyMenuOpen, setPolicyMenuOpen] = useState(false);
+  const policyMenuRef = useRef<HTMLDivElement | null>(null);
 
   const cachedPlaybackMb = 0;
+  const localSources = useMemo(
+    () => sources.filter((source) => source.kind === "local-import" || source.kind === "user-remote"),
+    [sources],
+  );
+
+  useEffect(() => {
+    if (!policyMenuOpen) {
+      return;
+    }
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+
+      if (!(target instanceof Node)) {
+        return;
+      }
+
+      if (policyMenuRef.current?.contains(target)) {
+        return;
+      }
+
+      setPolicyMenuOpen(false);
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [policyMenuOpen]);
+
+  const applyPresetToSelection = (policy: ImportBehaviorPolicy) => {
+    applyPolicyToTracks(selectedTrackIds, policy);
+    setPolicyMenuOpen(false);
+  };
 
   return (
     <div className="page-stack">
@@ -514,13 +561,94 @@ export const DownloadsPage = () => {
       </section>
 
       <div className="workspace-grid workspace-grid-imported">
-        <Card className="glass-panel bg-white/0">
+        <Card className="glass-panel bg-white/0 relative">
           <Card.Header>
-            <Card.Title>Imported media</Card.Title>
-            <Card.Description>Browse imported media in a nested source-first library view. Child rows are grouped lazily as branches open.</Card.Description>
+            <div className="flex w-full items-start justify-between gap-4">
+              <div>
+                <Card.Title>Imported media</Card.Title>
+                <Card.Description>Browse imported media in a nested source-first library view. Child rows are grouped lazily as branches open.</Card.Description>
+              </div>
+              <div ref={policyMenuRef} className="import-policy-menu-wrap">
+                <button
+                  className={`import-policy-trigger ${policyMenuOpen ? "import-policy-trigger-open" : ""}`}
+                  onClick={() => setPolicyMenuOpen((current) => !current)}
+                  type="button"
+                >
+                  <Settings2 size={16} />
+                </button>
+                {policyMenuOpen ? (
+                  <div className="import-policy-menu">
+                    <p className="import-policy-menu-title">
+                      {selectedTrackIds.length ? `${selectedTrackIds.length} selected track${selectedTrackIds.length === 1 ? "" : "s"}` : "Imported media policies"}
+                    </p>
+                    <p className="import-policy-menu-copy">
+                      Apply selection-specific rules here, or adjust source defaults below.
+                    </p>
+                    <div className="import-policy-preset-list">
+                      <button className="import-policy-preset" onClick={() => applyPresetToSelection(policyPresets["stream-only"])} type="button">
+                        <span>Stream only</span>
+                        <small>Never pre-cache unless asked</small>
+                      </button>
+                      <button className="import-policy-preset" onClick={() => applyPresetToSelection(policyPresets["smart-cache"])} type="button">
+                        <span>Smart cache</span>
+                        <small>Cache while active, ask on cellular</small>
+                      </button>
+                      <button className="import-policy-preset" onClick={() => applyPresetToSelection(policyPresets["low-data"])} type="button">
+                        <span>Low data</span>
+                        <small>Prefer Wi-Fi only cache work</small>
+                      </button>
+                      <button className="import-policy-preset" onClick={() => applyPresetToSelection(policyPresets["keep-offline"])} type="button">
+                        <span>Keep offline</span>
+                        <small>Pin and keep local when possible</small>
+                      </button>
+                    </div>
+                    <button
+                      className="import-policy-reset"
+                      onClick={() => {
+                        clearTrackPolicies(selectedTrackIds);
+                        setPolicyMenuOpen(false);
+                      }}
+                      type="button"
+                    >
+                      Clear selection overrides
+                    </button>
+                    <div className="import-policy-divider" />
+                    <div className="import-policy-source-list">
+                      {localSources.map((source) => (
+                        <div key={source.id} className="import-policy-source-row">
+                          <div>
+                            <p>{source.name}</p>
+                            <small>{describeSourceConnection(source)}</small>
+                          </div>
+                          <button
+                            className="import-policy-source-chip"
+                            onClick={() =>
+                              updateSourcePolicy(source.id, {
+                                cacheMode:
+                                  getEffectivePolicyForSource(source.id).cacheMode === "wifi-cache"
+                                    ? defaultPolicy.cacheMode
+                                    : "wifi-cache",
+                              })
+                            }
+                            type="button"
+                          >
+                            {getPolicyPresetLabel(getEffectivePolicyForSource(source.id))}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </div>
           </Card.Header>
           <Card.Content className="space-y-3">
-            <HierarchyTrackTable items={unifiedTracks} />
+            <HierarchyTrackTable
+              items={unifiedTracks}
+              selectedTrackIds={selectedTrackIds}
+              onOpenPolicyMenu={() => setPolicyMenuOpen(true)}
+              onSelectionChange={setSelectedTrackIds}
+            />
           </Card.Content>
         </Card>
       </div>
@@ -530,88 +658,198 @@ export const DownloadsPage = () => {
 
 export const SettingsPage = () => {
   const { backdropMode, cacheBudgetMb, setBackdropMode } = usePlayback();
+  const {
+    defaultPolicy,
+    describeSourceConnection,
+    getEffectivePolicyForSource,
+    getPolicyPresetLabel,
+    updateDefaultPolicy,
+    updateSourcePolicy,
+  } = useSourcePreferences();
+  const { sources } = useLocalLibrary();
+  const [settingsView, setSettingsView] = useState<"defaults" | "sources" | "session">("defaults");
+  const configurableSources = useMemo(
+    () => sources.filter((source) => source.kind !== "public-manifest"),
+    [sources],
+  );
+
+  const applyDefaultPreset = (key: keyof typeof policyPresets) => {
+    updateDefaultPolicy(policyPresets[key]);
+  };
 
   return (
     <div className="page-stack">
       <section className="page-head">
         <div>
           <p className="eyebrow">Settings</p>
-          <h1 className="page-title">Player-first controls for bandwidth, sync posture, and the art-driven playback surface.</h1>
+          <h1 className="page-title">Simple control surfaces for playback, import policy, and source behavior.</h1>
         </div>
       </section>
 
-      <div className="workspace-grid">
-        <Card className="glass-panel bg-white/0">
-          <Card.Header>
-            <Card.Title>Playback defaults</Card.Title>
-            <Card.Description>Visual and network rules stay explicit so the player is honest about capability.</Card.Description>
-          </Card.Header>
-          <Card.Content className="space-y-4">
-            <div className="setting-row">
-              <div>
-                <p className="font-medium">Playback backdrop</p>
-                <p className="text-sm text-[var(--theme-colors-muted)]">
-                  Use blurred album art when present, otherwise fall back to the theme wash.
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  variant={backdropMode === "artwork" ? "secondary" : "ghost"}
-                  onPress={() => setBackdropMode("artwork")}
-                >
-                  Artwork
-                </Button>
-                <Button
-                  variant={backdropMode === "theme" ? "secondary" : "ghost"}
-                  onPress={() => setBackdropMode("theme")}
-                >
-                  Theme
-                </Button>
-              </div>
-            </div>
-
-            <div className="setting-row">
-              <div>
-                <p className="font-medium">Cache budget</p>
-                <p className="text-sm text-[var(--theme-colors-muted)]">
-                  Current target budget: {cacheBudgetMb >= 1024 ? `${cacheBudgetMb / 1024} GB` : `${cacheBudgetMb} MB`}
-                </p>
-              </div>
-              <Chip color="accent" variant="soft">
-                App-managed
-              </Chip>
-            </div>
-
-            <div className="setting-row">
-              <div>
-                <p className="font-medium">Identity mode</p>
-                <p className="text-sm text-[var(--theme-colors-muted)]">Anonymous mode remains valid until the user explicitly opts into sync.</p>
-              </div>
-              <Chip color="success" variant="soft">
-                Anonymous
-              </Chip>
-            </div>
-          </Card.Content>
-        </Card>
+      <div className="settings-menu-layout">
+        <nav className="settings-menu glass-panel">
+          {[
+            { key: "defaults", title: "Import defaults", body: "Global cache and data behavior." },
+            { key: "sources", title: "Source hooks", body: "Per-source remote and mounted behavior." },
+            { key: "session", title: "Playback surface", body: "Backdrop and session posture." },
+          ].map((item) => (
+            <button
+              key={item.key}
+              className={`settings-menu-item ${settingsView === item.key ? "settings-menu-item-active" : ""}`}
+              onClick={() => setSettingsView(item.key as typeof settingsView)}
+              type="button"
+            >
+              <span>{item.title}</span>
+              <small>{item.body}</small>
+            </button>
+          ))}
+        </nav>
 
         <Card className="glass-panel bg-white/0">
-          <Card.Header>
-            <Card.Title>v0.1 toggles</Card.Title>
-            <Card.Description>These are modeled in the shell now and can be wired to persisted settings next.</Card.Description>
-          </Card.Header>
-          <Card.Content className="grid gap-3">
-            {[
-              { icon: Headphones, title: "Audio quality", body: "Adaptive first, lossless later on strong connectivity." },
-              { icon: UserRound, title: "Device sync", body: "Queue and recently played can follow the signed-in user." },
-              { icon: FolderPlus, title: "Local import helper", body: "Files and folders from this device now land in a persisted browser-managed media library." },
-              { icon: Server, title: "Source adapters", body: "HTTP, account library, public rail, peer, and Hypercore can stay modular." },
-            ].map((item) => (
-              <div key={item.title} className="rounded-[20px] border border-[var(--theme-colors-border)] bg-[var(--theme-colors-glass)] p-4">
-                <item.icon className="mb-3 text-[var(--theme-colors-accent)]" size={18} />
-                <p className="font-medium">{item.title}</p>
-                <p className="mt-1 text-sm text-[var(--theme-colors-muted)]">{item.body}</p>
-              </div>
-            ))}
+          <Card.Content className="space-y-5 pt-6">
+            {settingsView === "defaults" ? (
+              <>
+                <div className="settings-detail-head">
+                  <div>
+                    <p className="eyebrow">Import defaults</p>
+                    <h2 className="text-2xl font-semibold">Global cache and data rules</h2>
+                  </div>
+                  <Chip color="accent" variant="soft">
+                    {getPolicyPresetLabel(defaultPolicy)}
+                  </Chip>
+                </div>
+                <div className="settings-preset-grid">
+                  {Object.entries(policyPresets).map(([key, policy]) => (
+                    <button
+                      key={key}
+                      className={`settings-preset-card ${getPolicyPresetLabel(defaultPolicy) === getPolicyPresetLabel(policy) ? "settings-preset-card-active" : ""}`}
+                      onClick={() => applyDefaultPreset(key as keyof typeof policyPresets)}
+                      type="button"
+                    >
+                      <span>{getPolicyPresetLabel(policy)}</span>
+                      <small>
+                        {policy.cacheMode === "keep-offline"
+                          ? "Pin and retain local copies where available."
+                          : policy.cacheMode === "wifi-cache"
+                            ? "Hold cache work for Wi-Fi and defer cellular."
+                            : policy.cacheMode === "stream-only"
+                              ? "Do not pre-cache unless the user asks."
+                              : "Cache while active and ask before cellular use."}
+                      </small>
+                    </button>
+                  ))}
+                </div>
+                <div className="setting-row">
+                  <div>
+                    <p className="font-medium">Current managed budget</p>
+                    <p className="text-sm text-[var(--theme-colors-muted)]">
+                      {cacheBudgetMb >= 1024 ? `${cacheBudgetMb / 1024} GB` : `${cacheBudgetMb} MB`}
+                    </p>
+                  </div>
+                  <Chip color="default" variant="soft">
+                    Budget stays separate from mounted/local source bytes
+                  </Chip>
+                </div>
+              </>
+            ) : null}
+
+            {settingsView === "sources" ? (
+              <>
+                <div className="settings-detail-head">
+                  <div>
+                    <p className="eyebrow">Source hooks</p>
+                    <h2 className="text-2xl font-semibold">Cloud, mounted, and device source behavior</h2>
+                  </div>
+                </div>
+                <div className="settings-source-list">
+                  {configurableSources.map((source) => (
+                    <div key={source.id} className="settings-source-card">
+                      <div className="settings-source-copy">
+                        <p>{source.name}</p>
+                        <small>{describeSourceConnection(source)}</small>
+                      </div>
+                      <div className="settings-source-actions">
+                        <Chip color="accent" variant="soft">
+                          {getPolicyPresetLabel(getEffectivePolicyForSource(source.id))}
+                        </Chip>
+                        <div className="flex flex-wrap gap-2">
+                          {(["stream-only", "smart-cache", "low-data", "keep-offline"] as const).map((presetKey) => (
+                            <Button
+                              key={presetKey}
+                              size="sm"
+                              variant={getPolicyPresetLabel(getEffectivePolicyForSource(source.id)) === getPolicyPresetLabel(policyPresets[presetKey]) ? "secondary" : "ghost"}
+                              onPress={() => updateSourcePolicy(source.id, policyPresets[presetKey])}
+                            >
+                              {getPolicyPresetLabel(policyPresets[presetKey])}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
+
+            {settingsView === "session" ? (
+              <>
+                <div className="settings-detail-head">
+                  <div>
+                    <p className="eyebrow">Playback surface</p>
+                    <h2 className="text-2xl font-semibold">Player-first session settings</h2>
+                  </div>
+                </div>
+                <div className="setting-row">
+                  <div>
+                    <p className="font-medium">Playback backdrop</p>
+                    <p className="text-sm text-[var(--theme-colors-muted)]">
+                      Use blurred album art when present, otherwise fall back to the theme wash.
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      variant={backdropMode === "artwork" ? "secondary" : "ghost"}
+                      onPress={() => setBackdropMode("artwork")}
+                    >
+                      Artwork
+                    </Button>
+                    <Button
+                      variant={backdropMode === "theme" ? "secondary" : "ghost"}
+                      onPress={() => setBackdropMode("theme")}
+                    >
+                      Theme
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <p className="font-medium">Identity mode</p>
+                    <p className="text-sm text-[var(--theme-colors-muted)]">
+                      Anonymous mode remains valid until the user explicitly opts into sync.
+                    </p>
+                  </div>
+                  <Chip color="success" variant="soft">
+                    Anonymous
+                  </Chip>
+                </div>
+
+                <div className="settings-preset-grid">
+                  {[
+                    { icon: Headphones, title: "Audio quality", body: "Adaptive first, lossless later on strong connectivity." },
+                    { icon: UserRound, title: "Device sync", body: "Queue and recently played can follow the signed-in user." },
+                    { icon: FolderPlus, title: "Local import helper", body: "Files and folders from this device now land in a persisted browser-managed media library." },
+                    { icon: Server, title: "Source adapters", body: "HTTP, account library, public rail, peer, and Hypercore can stay modular." },
+                  ].map((item) => (
+                    <div key={item.title} className="settings-preset-card settings-preset-card-static">
+                      <item.icon className="mb-3 text-[var(--theme-colors-accent)]" size={18} />
+                      <span>{item.title}</span>
+                      <small>{item.body}</small>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
           </Card.Content>
         </Card>
       </div>
