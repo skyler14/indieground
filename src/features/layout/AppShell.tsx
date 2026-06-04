@@ -56,7 +56,7 @@ export const AppShell = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button isIconOnly size="sm" variant="ghost">
+          <Button className="theme-icon-button" isIconOnly size="sm" variant="ghost">
             <Bell size={16} />
           </Button>
           <Button className="hidden md:inline-flex" size="sm" variant="secondary">
@@ -122,7 +122,7 @@ export const AppShell = () => {
               </p>
               <h2 className="text-xl font-semibold">Radio master</h2>
             </div>
-            <Button isIconOnly size="sm" variant="ghost">
+            <Button className="theme-icon-button" isIconOnly size="sm" variant="ghost">
               <Radio size={16} />
             </Button>
           </div>

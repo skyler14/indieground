@@ -83,6 +83,7 @@ export const PlayerSheet = () => {
           </div>
           <Button
             aria-label="Close now playing details"
+            className="theme-icon-button theme-icon-button-strong"
             isIconOnly
             size="sm"
             variant="ghost"
