@@ -24,6 +24,26 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 
 const supportsMediaSession = () => typeof navigator !== "undefined" && "mediaSession" in navigator;
 
+const inferArtworkMimeType = (track: Track) => {
+  if (track.artworkMimeType) {
+    return track.artworkMimeType;
+  }
+
+  if (track.artworkUrl.startsWith("data:image/")) {
+    return track.artworkUrl.slice("data:".length, track.artworkUrl.indexOf(";"));
+  }
+
+  if (track.artworkUrl.includes(".webp")) {
+    return "image/webp";
+  }
+
+  if (track.artworkUrl.includes(".png")) {
+    return "image/png";
+  }
+
+  return "image/jpeg";
+};
+
 const setActionHandler = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
   try {
     navigator.mediaSession.setActionHandler(action, handler);
@@ -74,14 +94,17 @@ export const syncSystemMediaSession = ({ durationMs, isPlaying, progressMs, trac
   }
 
   if ("MediaMetadata" in window) {
+    const artworkMimeType = inferArtworkMimeType(track);
+    const artworkSrc = track.artworkThumbUrl || track.artworkUrl;
+
     navigator.mediaSession.metadata = new MediaMetadata({
       album: track.album,
       artist: track.artist,
-      artwork: track.artworkUrl
+      artwork: artworkSrc
         ? [
-            { src: track.artworkUrl, sizes: "96x96", type: "image/png" },
-            { src: track.artworkUrl, sizes: "256x256", type: "image/png" },
-            { src: track.artworkUrl, sizes: "512x512", type: "image/png" },
+            { src: artworkSrc, sizes: "96x96", type: artworkMimeType },
+            { src: artworkSrc, sizes: "256x256", type: artworkMimeType },
+            { src: artworkSrc, sizes: "512x512", type: artworkMimeType },
           ]
         : [],
       title: track.title,

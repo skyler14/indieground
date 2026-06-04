@@ -1,7 +1,8 @@
 import type { CacheEntry, ImportRouteDraft, Source, SourceConnectionMode, SourceKind, Track, UnifiedTrack } from "../../domain/models";
-import { createArtwork } from "../../domain/artwork";
+import { createArtworkBundle } from "../../domain/artwork";
 import { mergeUnifiedLibrary } from "../../domain/library";
 import { cacheEntries as seedCacheEntries, sources as seedSources, tracks as seedTracks } from "../../domain/mock-data";
+import { buildSidecarImageMap, extractImportedTrackMetadata, isLikelySidecarImage } from "./import-artwork";
 import { BLOB_STORE, TRACK_STORE, openLocalLibraryDatabase } from "./local-library-db";
 
 const AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "webm"]);
@@ -109,7 +110,7 @@ const deriveAlbum = (file: File) => {
   return "Imported Tracks";
 };
 
-const buildImportedArtwork = (artist: string, album: string) => createArtwork(album || artist, "#f2c063", "#2a755f");
+const buildImportedArtwork = (artist: string, album: string) => createArtworkBundle(album || artist, "#f2c063", "#2a755f");
 
 const isAudioFile = (file: File) => {
   if (file.type.startsWith("audio/")) {
@@ -162,7 +163,7 @@ const loadImportedTracks = async () => {
       ({
         ...record.track,
         streamUrl: "",
-        artworkUrl: record.track.artworkUrl || buildImportedArtwork(record.track.artist, record.track.album),
+        artworkUrl: record.track.artworkUrl || buildImportedArtwork(record.track.artist, record.track.album).artworkUrl,
       }) satisfies Track,
   );
 };
@@ -222,10 +223,11 @@ const storeImportedFiles = async (files: File[]) => {
   const existingRecords = await listStoredTrackRecords(db);
   const existingHashes = new Set(existingRecords.map((record) => record.track.contentHash).filter(Boolean));
   const audioFiles = files.filter(isAudioFile);
+  const sidecarImages = buildSidecarImageMap(files);
   const preparedImports: PreparedImport[] = [];
 
   let added = 0;
-  let ignored = files.length - audioFiles.length;
+  let ignored = files.filter((file) => !isAudioFile(file) && !isLikelySidecarImage(file)).length;
   let skipped = 0;
 
   for (const file of audioFiles) {
@@ -238,12 +240,18 @@ const storeImportedFiles = async (files: File[]) => {
       continue;
     }
 
-    const { artist, title } = splitName(file.name);
-    const album = deriveAlbum(file);
-    const duration = await readDuration(file);
+    const inferred = splitName(file.name);
+    const parsedMetadata = await extractImportedTrackMetadata(file, sidecarImages);
+    const artist = parsedMetadata.artist?.trim() || inferred.artist;
+    const title = parsedMetadata.title?.trim() || inferred.title;
+    const album = parsedMetadata.album?.trim() || deriveAlbum(file);
+    const duration = parsedMetadata.durationSeconds && parsedMetadata.durationSeconds > 0
+      ? parsedMetadata.durationSeconds
+      : await readDuration(file);
     const blobKey = crypto.randomUUID();
     const trackId = `import-${blobKey}`;
     const relativePath = (file as FileWithRelativePath).webkitRelativePath ?? file.name;
+    const generatedArtwork = buildImportedArtwork(artist, album);
 
     preparedImports.push({
       blobKey,
@@ -254,16 +262,21 @@ const storeImportedFiles = async (files: File[]) => {
         artist,
         album,
         duration,
-      artworkUrl: buildImportedArtwork(artist, album),
-      streamUrl: "",
-      sourceId: LOCAL_IMPORT_SOURCE_ID,
-      contentHash,
-      byteSizeMb: Number((file.size / (1024 * 1024)).toFixed(2)),
-      mimeType: file.type || "audio/mpeg",
-      fileName: file.name,
-      relativePath,
-      importedAt: new Date().toISOString(),
-      localOnly: true,
+        artworkUrl: parsedMetadata.artwork?.artworkUrl ?? generatedArtwork.artworkUrl,
+        artworkThumbUrl: parsedMetadata.artwork?.artworkThumbUrl ?? generatedArtwork.artworkThumbUrl,
+        artworkMimeType: parsedMetadata.artwork?.artworkMimeType ?? generatedArtwork.artworkMimeType,
+        artworkSource: parsedMetadata.artwork?.artworkSource ?? generatedArtwork.artworkSource,
+        artworkTheme: parsedMetadata.artwork?.artworkTheme ?? generatedArtwork.artworkTheme,
+        streamUrl: "",
+        sourceId: LOCAL_IMPORT_SOURCE_ID,
+        contentHash,
+        year: parsedMetadata.year,
+        byteSizeMb: Number((file.size / (1024 * 1024)).toFixed(2)),
+        mimeType: file.type || "audio/mpeg",
+        fileName: file.name,
+        relativePath,
+        importedAt: new Date().toISOString(),
+        localOnly: true,
         tags: ["imported"],
       },
     });

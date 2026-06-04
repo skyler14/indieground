@@ -10,15 +10,15 @@ import type {
   UnifiedTrack,
   UserIdentity,
 } from "./models";
-import { createArtwork } from "./artwork";
+import { createArtworkBundle } from "./artwork";
 import { mergeUnifiedLibrary } from "./library";
 
-const libraryArtwork = createArtwork("Glass Atlas", "#f2c063", "#d97137");
-const nightRailArtwork = createArtwork("Night Rail", "#2a755f", "#19544f");
-const cedarSignalArtwork = createArtwork("Cedar Signal", "#e9a154", "#2f6d74");
-const staticBloomArtwork = createArtwork("Static Bloom", "#cf6a5b", "#8b4f7b");
-const publicCanopyArtwork = createArtwork("Public Canopy", "#82c899", "#2a755f");
-const cacheSignalArtwork = createArtwork("Cache Signal", "#f0cfa1", "#725947");
+const libraryArtwork = createArtworkBundle("Glass Atlas", "#f2c063", "#d97137");
+const nightRailArtwork = createArtworkBundle("Night Rail", "#2a755f", "#19544f");
+const cedarSignalArtwork = createArtworkBundle("Cedar Signal", "#e9a154", "#2f6d74");
+const staticBloomArtwork = createArtworkBundle("Static Bloom", "#cf6a5b", "#8b4f7b");
+const publicCanopyArtwork = createArtworkBundle("Public Canopy", "#82c899", "#2a755f");
+const cacheSignalArtwork = createArtworkBundle("Cache Signal", "#f0cfa1", "#725947");
 
 export const sources: Source[] = [
   {
@@ -66,7 +66,11 @@ export const tracks: Track[] = [
     artist: "Glass Atlas",
     album: "Night Freight",
     duration: 218,
-    artworkUrl: libraryArtwork,
+    artworkUrl: libraryArtwork.artworkUrl,
+    artworkThumbUrl: libraryArtwork.artworkThumbUrl,
+    artworkMimeType: libraryArtwork.artworkMimeType,
+    artworkSource: libraryArtwork.artworkSource,
+    artworkTheme: libraryArtwork.artworkTheme,
     streamUrl: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
     sourceId: "cache",
     contentHash: "sha256:atlas-001",
@@ -80,7 +84,11 @@ export const tracks: Track[] = [
     artist: "Glass Atlas",
     album: "Night Freight",
     duration: 218,
-    artworkUrl: libraryArtwork,
+    artworkUrl: libraryArtwork.artworkUrl,
+    artworkThumbUrl: libraryArtwork.artworkThumbUrl,
+    artworkMimeType: libraryArtwork.artworkMimeType,
+    artworkSource: libraryArtwork.artworkSource,
+    artworkTheme: libraryArtwork.artworkTheme,
     streamUrl: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
     sourceId: "hetzner",
     contentHash: "sha256:atlas-001",
@@ -94,7 +102,11 @@ export const tracks: Track[] = [
     artist: "Night Rail",
     album: "Late Platform Tape",
     duration: 247,
-    artworkUrl: nightRailArtwork,
+    artworkUrl: nightRailArtwork.artworkUrl,
+    artworkThumbUrl: nightRailArtwork.artworkThumbUrl,
+    artworkMimeType: nightRailArtwork.artworkMimeType,
+    artworkSource: nightRailArtwork.artworkSource,
+    artworkTheme: nightRailArtwork.artworkTheme,
     streamUrl: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3",
     sourceId: "laptop",
     contentHash: "sha256:rail-002",
@@ -108,7 +120,11 @@ export const tracks: Track[] = [
     artist: "Cedar Signal",
     album: "Kilometer Bloom",
     duration: 196,
-    artworkUrl: cedarSignalArtwork,
+    artworkUrl: cedarSignalArtwork.artworkUrl,
+    artworkThumbUrl: cedarSignalArtwork.artworkThumbUrl,
+    artworkMimeType: cedarSignalArtwork.artworkMimeType,
+    artworkSource: cedarSignalArtwork.artworkSource,
+    artworkTheme: cedarSignalArtwork.artworkTheme,
     streamUrl: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3",
     sourceId: "hetzner",
     contentHash: "sha256:cedar-003",
@@ -122,7 +138,11 @@ export const tracks: Track[] = [
     artist: "Static Bloom",
     album: "Magenta Receiver",
     duration: 231,
-    artworkUrl: staticBloomArtwork,
+    artworkUrl: staticBloomArtwork.artworkUrl,
+    artworkThumbUrl: staticBloomArtwork.artworkThumbUrl,
+    artworkMimeType: staticBloomArtwork.artworkMimeType,
+    artworkSource: staticBloomArtwork.artworkSource,
+    artworkTheme: staticBloomArtwork.artworkTheme,
     streamUrl: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3",
     sourceId: "public",
     contentHash: "sha256:bloom-004",
@@ -136,7 +156,11 @@ export const tracks: Track[] = [
     artist: "Public Canopy",
     album: "Open Courtyard Sessions",
     duration: 205,
-    artworkUrl: publicCanopyArtwork,
+    artworkUrl: publicCanopyArtwork.artworkUrl,
+    artworkThumbUrl: publicCanopyArtwork.artworkThumbUrl,
+    artworkMimeType: publicCanopyArtwork.artworkMimeType,
+    artworkSource: publicCanopyArtwork.artworkSource,
+    artworkTheme: publicCanopyArtwork.artworkTheme,
     streamUrl: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-5.mp3",
     sourceId: "public",
     contentHash: "sha256:canopy-005",
@@ -150,7 +174,11 @@ export const tracks: Track[] = [
     artist: "Cache Signal",
     album: "Offline Windows",
     duration: 189,
-    artworkUrl: cacheSignalArtwork,
+    artworkUrl: cacheSignalArtwork.artworkUrl,
+    artworkThumbUrl: cacheSignalArtwork.artworkThumbUrl,
+    artworkMimeType: cacheSignalArtwork.artworkMimeType,
+    artworkSource: cacheSignalArtwork.artworkSource,
+    artworkTheme: cacheSignalArtwork.artworkTheme,
     streamUrl: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-6.mp3",
     sourceId: "cache",
     contentHash: "sha256:cache-006",
@@ -165,7 +193,7 @@ export const playlists: Playlist[] = [
     id: "playlist-public-focus",
     title: "Public Rail: Soft Voltage",
     description: "An always-on discovery rail built from public manifests.",
-    artworkUrl: staticBloomArtwork,
+    artworkUrl: staticBloomArtwork.artworkUrl,
     trackIds: ["static-bloom-04", "public-canopy-05"],
     sourceId: "public",
     publicRail: true,
@@ -174,7 +202,7 @@ export const playlists: Playlist[] = [
     id: "playlist-library-blend",
     title: "My Library Blend",
     description: "Unified cache, devices, and remote storage in one play queue.",
-    artworkUrl: libraryArtwork,
+    artworkUrl: libraryArtwork.artworkUrl,
     trackIds: ["glass-atlas-01", "night-rail-02", "cedar-signal-03", "cache-signal-06"],
     sourceId: "hetzner",
   },
@@ -185,29 +213,29 @@ export const albums: AlbumRelease[] = [
     id: "night-freight",
     title: "Night Freight",
     artist: "Glass Atlas",
-    artworkUrl: libraryArtwork,
+    artworkUrl: libraryArtwork.artworkUrl,
     trackIds: ["glass-atlas-01"],
   },
   {
     id: "late-platform-tape",
     title: "Late Platform Tape",
     artist: "Night Rail",
-    artworkUrl: nightRailArtwork,
+    artworkUrl: nightRailArtwork.artworkUrl,
     trackIds: ["night-rail-02"],
   },
   {
     id: "kilometer-bloom",
     title: "Kilometer Bloom",
     artist: "Cedar Signal",
-    artworkUrl: cedarSignalArtwork,
+    artworkUrl: cedarSignalArtwork.artworkUrl,
     trackIds: ["cedar-signal-03"],
   },
 ];
 
 export const artists: Artist[] = [
-  { id: "glass-atlas", name: "Glass Atlas", artworkUrl: libraryArtwork },
-  { id: "night-rail", name: "Night Rail", artworkUrl: nightRailArtwork },
-  { id: "cedar-signal", name: "Cedar Signal", artworkUrl: cedarSignalArtwork },
+  { id: "glass-atlas", name: "Glass Atlas", artworkUrl: libraryArtwork.artworkUrl },
+  { id: "night-rail", name: "Night Rail", artworkUrl: nightRailArtwork.artworkUrl },
+  { id: "cedar-signal", name: "Cedar Signal", artworkUrl: cedarSignalArtwork.artworkUrl },
 ];
 
 export const devices: Device[] = [

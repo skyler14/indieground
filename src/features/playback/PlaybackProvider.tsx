@@ -10,6 +10,7 @@ import {
 import { playbackSession, tracks } from "../../domain/mock-data";
 import { sourceOriginLabel } from "../../domain/library";
 import type { RepeatMode, SourceKind, Track } from "../../domain/models";
+import { appTheme } from "../../theme/app-theme";
 import { useLocalLibrary } from "../library/LocalLibraryProvider";
 import { ensureTrackLoopAnalysis } from "./infinite-jukebox/analysis-store";
 import { InfiniteBeatPlanner } from "./infinite-jukebox/runner";
@@ -466,10 +467,22 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
     const backdropImage =
       backdropMode === "artwork" ? `url("${currentTrack.artworkUrl}")` : "var(--theme-gradients-shell)";
     const backdropOpacity = backdropMode === "artwork" ? "0.44" : "0.26";
+    const accent = backdropMode === "artwork" ? currentTrack.artworkTheme?.accent ?? appTheme.colors.accent : appTheme.colors.accent;
+    const accentStrong =
+      backdropMode === "artwork" ? currentTrack.artworkTheme?.accentStrong ?? appTheme.colors.accentStrong : appTheme.colors.accentStrong;
+    const accentCool = backdropMode === "artwork" ? currentTrack.artworkTheme?.accentCool ?? appTheme.colors.accentCool : appTheme.colors.accentCool;
+    const accentCoolSoft =
+      backdropMode === "artwork"
+        ? currentTrack.artworkTheme?.accentCoolSoft ?? appTheme.colors.accentCoolSoft
+        : appTheme.colors.accentCoolSoft;
 
     root.style.setProperty("--playback-backdrop-image", backdropImage);
     root.style.setProperty("--playback-backdrop-opacity", backdropOpacity);
-  }, [backdropMode, currentTrack.artworkUrl]);
+    root.style.setProperty("--theme-colors-accent", accent);
+    root.style.setProperty("--theme-colors-accentStrong", accentStrong);
+    root.style.setProperty("--theme-colors-accentCool", accentCool);
+    root.style.setProperty("--theme-colors-accentCoolSoft", accentCoolSoft);
+  }, [backdropMode, currentTrack.artworkTheme, currentTrack.artworkUrl]);
 
   const playTrack = (track: Track, nextQueue?: Track[]) => {
     const effectiveQueue = nextQueue?.length ? nextQueue : queue;

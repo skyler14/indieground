@@ -25,6 +25,22 @@ export type ImportRouteKind = "local-files" | "local-folder" | "manifest-url" | 
 export type ImportRouteStatus = "staged" | "registered" | "imported";
 export type RepeatMode = "off" | "all" | "one" | "infinite";
 export type LoopAnalysisFormat = "spotify-audio-analysis" | "indie-fast-v1";
+export type ArtworkSourceKind = "generated" | "embedded" | "sidecar" | "remote-thumbnail";
+export type StreamResolverKind = "youtube";
+
+export interface ArtworkTheme {
+  accent: string;
+  accentStrong: string;
+  accentCool: string;
+  accentCoolSoft: string;
+}
+
+export interface ExternalStreamReference {
+  provider: StreamResolverKind;
+  id: string;
+  url: string;
+  playlistId?: string;
+}
 
 export interface ImportRouteDraft {
   id: string;
@@ -43,6 +59,9 @@ export interface Track {
   album: string;
   duration: number;
   artworkUrl: string;
+  artworkThumbUrl?: string;
+  artworkMimeType?: string;
+  artworkSource?: ArtworkSourceKind;
   streamUrl: string;
   sourceId: string;
   contentHash?: string;
@@ -56,6 +75,9 @@ export interface Track {
   localOnly?: boolean;
   analysisUrl?: string;
   analysisFormat?: LoopAnalysisFormat;
+  artworkTheme?: ArtworkTheme;
+  streamResolver?: StreamResolverKind;
+  externalStream?: ExternalStreamReference;
 }
 
 export interface LoopBeat {

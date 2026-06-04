@@ -1,3 +1,36 @@
+import type { ArtworkTheme } from "./models";
+
+const clampChannel = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
+
+const hexToRgb = (hex: string) => {
+  const normalized = hex.replace("#", "");
+  const expanded = normalized.length === 3 ? normalized.split("").map((char) => `${char}${char}`).join("") : normalized;
+  return {
+    r: Number.parseInt(expanded.slice(0, 2), 16),
+    g: Number.parseInt(expanded.slice(2, 4), 16),
+    b: Number.parseInt(expanded.slice(4, 6), 16),
+  };
+};
+
+const rgbToHex = (r: number, g: number, b: number) =>
+  `#${clampChannel(r).toString(16).padStart(2, "0")}${clampChannel(g).toString(16).padStart(2, "0")}${clampChannel(b)
+    .toString(16)
+    .padStart(2, "0")}`;
+
+const mixHex = (left: string, right: string, ratio: number) => {
+  const a = hexToRgb(left);
+  const b = hexToRgb(right);
+  const t = Math.max(0, Math.min(1, ratio));
+  return rgbToHex(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t);
+};
+
+export const buildArtworkTheme = (toneA: string, toneB: string): ArtworkTheme => ({
+  accent: toneA,
+  accentStrong: mixHex(toneA, toneB, 0.36),
+  accentCool: toneB,
+  accentCoolSoft: `${mixHex(toneA, toneB, 0.68)}33`,
+});
+
 export const createArtwork = (title: string, toneA: string, toneB: string) => {
   const initials = title
     .split(" ")
@@ -25,3 +58,11 @@ export const createArtwork = (title: string, toneA: string, toneB: string) => {
 
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 };
+
+export const createArtworkBundle = (title: string, toneA: string, toneB: string) => ({
+  artworkMimeType: "image/svg+xml",
+  artworkSource: "generated" as const,
+  artworkTheme: buildArtworkTheme(toneA, toneB),
+  artworkThumbUrl: createArtwork(title, toneA, toneB),
+  artworkUrl: createArtwork(title, toneA, toneB),
+});
