@@ -280,7 +280,6 @@ export const MiniPlayer = () => {
             <span className="player-control-kbd">V</span>
           </div>
           <div className="player-volume-meter">
-            <Volume2 className="player-volume-icon" size={14} />
             <input
               aria-label="Playback volume"
               className="player-volume-input"
