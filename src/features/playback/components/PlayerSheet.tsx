@@ -1,4 +1,5 @@
 import { Avatar, Button, Chip } from "@heroui/react";
+import { useEffect } from "react";
 import {
   Download,
   Pause,
@@ -50,17 +51,43 @@ export const PlayerSheet = () => {
     return null;
   }
 
+  useEffect(() => {
+    if (!playerOpen) {
+      return undefined;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        togglePlayer(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [playerOpen, togglePlayer]);
+
   return (
-    <div className="player-sheet">
-      <div className="player-sheet-panel">
-        <div className="flex items-center justify-between">
+    <div
+      aria-modal="true"
+      className="player-sheet"
+      onClick={() => togglePlayer(false)}
+      role="dialog"
+    >
+      <div className="player-sheet-panel" onClick={(event) => event.stopPropagation()}>
+        <div className="player-sheet-header flex items-center justify-between gap-4">
           <div>
             <p className="text-xs uppercase tracking-[0.24em] text-[var(--theme-colors-muted)]">
               Now playing
             </p>
             <h2 className="text-2xl font-semibold">Queue + source control</h2>
           </div>
-          <Button isIconOnly size="sm" variant="ghost" onPress={() => togglePlayer(false)}>
+          <Button
+            aria-label="Close now playing details"
+            isIconOnly
+            size="sm"
+            variant="ghost"
+            onPress={() => togglePlayer(false)}
+          >
             <X size={18} />
           </Button>
         </div>
