@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ImportBehaviorPolicy, UnifiedTrack } from "../../domain/models";
 import { policyPresets, useSourcePreferences } from "./SourcePreferencesProvider";
 import { usePlayback } from "../playback/PlaybackProvider";
+import { useLocalLibrary } from "./LocalLibraryProvider";
 
 type LibraryRowKind = "source" | "folder" | "track";
 
@@ -46,18 +47,20 @@ const getRelativeSegments = (entry: UnifiedTrack) => {
   return parts.length <= 1 ? [] : parts.slice(1, -1);
 };
 
-const buildSourceGroups = (items: UnifiedTrack[]) => {
-  const grouped = new Map<string, { label: string; tracks: UnifiedTrack[]; sourceId: string }>();
+const buildSourceGroups = (items: UnifiedTrack[], sourceMap: ReadonlyMap<string, { name: string; kind: string }>) => {
+  const grouped = new Map<string, { label: string; tracks: UnifiedTrack[]; sourceId: string; kinds: Set<string> }>();
 
   for (const item of items) {
-    if (!item.track.localOnly) {
-      continue;
-    }
-
-    const sourceLabel = getSourceLabel(item);
-    const key = `${item.track.sourceId}:${sourceLabel}`;
-    const existing = grouped.get(key) ?? { label: sourceLabel, tracks: [], sourceId: item.track.sourceId };
+    const sourceRecord = sourceMap.get(item.track.sourceId);
+    const sourceLabel =
+      sourceRecord?.name || (item.track.localOnly ? getSourceLabel(item) : item.track.artist || item.track.sourceId || "Imported");
+    const key = sourceLabel;
+    const existing =
+      grouped.get(key) ?? { label: sourceLabel, tracks: [], sourceId: item.track.sourceId, kinds: new Set<string>() };
     existing.tracks.push(item);
+    if (sourceRecord?.kind) {
+      existing.kinds.add(sourceRecord.kind);
+    }
     grouped.set(key, existing);
   }
 
@@ -67,6 +70,7 @@ const buildSourceGroups = (items: UnifiedTrack[]) => {
       label: value.label,
       tracks: value.tracks.sort((left, right) => left.track.title.localeCompare(right.track.title)),
       sourceId: value.sourceId,
+      kindLabels: [...value.kinds],
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
 };
@@ -154,9 +158,9 @@ const projectFolderRows = (
   }
 };
 
-const projectVisibleRows = (items: UnifiedTrack[], openKeys: ReadonlySet<string>) => {
+const projectVisibleRows = (items: UnifiedTrack[], openKeys: ReadonlySet<string>, sourceMap: ReadonlyMap<string, { name: string; kind: string }>) => {
   const rows: LibraryVisibleRow[] = [];
-  const sources = buildSourceGroups(items);
+  const sources = buildSourceGroups(items, sourceMap);
 
   for (const source of sources) {
     const open = openKeys.has(source.key);
@@ -233,6 +237,7 @@ export const HierarchyTrackTable = ({
   onSelectionChange,
   onOpenPolicyMenu,
 }: HierarchyTrackTableProps) => {
+  const { registeredSources, removeRegisteredSource, updateRegisteredSource } = useLocalLibrary();
   const { pinnedTrackIds, playTrack, queue, setPinnedTracks, togglePinned } = usePlayback();
   const {
     getEffectivePolicyForSource,
@@ -241,7 +246,11 @@ export const HierarchyTrackTable = ({
     updateSourcePolicy,
     applyPolicyToTracks,
   } = useSourcePreferences();
-  const sourceKeys = useMemo(() => buildSourceGroups(items).map((source) => source.key), [items]);
+  const sourceMap = useMemo(
+    () => new Map(registeredSources.concat([]).map((source) => [source.id, { kind: source.kind, name: source.name }])),
+    [registeredSources],
+  );
+  const sourceKeys = useMemo(() => buildSourceGroups(items, sourceMap).map((source) => source.key), [items, sourceMap]);
   const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set(sourceKeys));
   const selectedTrackIdSet = useMemo(() => new Set(selectedTrackIds), [selectedTrackIds]);
   const [openBranchMenuKey, setOpenBranchMenuKey] = useState<string | null>(null);
@@ -261,7 +270,7 @@ export const HierarchyTrackTable = ({
     });
   }, [sourceKeys]);
 
-  const visibleRows = useMemo(() => projectVisibleRows(items, openKeys), [items, openKeys]);
+  const visibleRows = useMemo(() => projectVisibleRows(items, openKeys, sourceMap), [items, openKeys, sourceMap]);
 
   useEffect(() => {
     if (!openBranchMenuKey) {
@@ -324,6 +333,35 @@ export const HierarchyTrackTable = ({
       updateSourcePolicy(row.sourceId, policyPresets["keep-offline"]);
     }
 
+    setOpenBranchMenuKey(null);
+  };
+
+  const renameSource = async (row: LibraryVisibleRow) => {
+    if (row.kind !== "source" || !row.sourceId) {
+      return;
+    }
+
+    const currentName = sourceMap.get(row.sourceId)?.name ?? row.label;
+    const nextName = window.prompt("Rename or regroup this source", currentName)?.trim();
+
+    if (!nextName || nextName === currentName) {
+      return;
+    }
+
+    await updateRegisteredSource({ name: nextName, sourceId: row.sourceId });
+    setOpenBranchMenuKey(null);
+  };
+
+  const removeSource = async (row: LibraryVisibleRow) => {
+    if (row.kind !== "source" || !row.sourceId) {
+      return;
+    }
+
+    if (!window.confirm(`Remove source "${row.label}" and its registered tracks?`)) {
+      return;
+    }
+
+    await removeRegisteredSource(row.sourceId);
     setOpenBranchMenuKey(null);
   };
 
@@ -427,6 +465,10 @@ export const HierarchyTrackTable = ({
               </div>
               <button
                 className="library-table-row-action"
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  setOpenBranchMenuKey(row.key);
+                }}
                 onClick={() =>
                   setOpenKeys((current) => {
                     const next = new Set(current);
@@ -480,6 +522,16 @@ export const HierarchyTrackTable = ({
                     <button className="library-row-menu-item" type="button" onClick={() => applyBranchPreset(row, "stream-only")}>
                       Prefer sync / stream
                     </button>
+                    {row.kind === "source" ? (
+                      <>
+                        <button className="library-row-menu-item" type="button" onClick={() => void renameSource(row)}>
+                          Rename / merge group
+                        </button>
+                        <button className="library-row-menu-item" type="button" onClick={() => void removeSource(row)}>
+                          Remove source
+                        </button>
+                      </>
+                    ) : null}
                   </div>
                 ) : null}
               </div>

@@ -19,6 +19,13 @@ type InnertubeModule = typeof import("youtubei.js");
 
 let clientPromise: Promise<InstanceType<InnertubeModule["Innertube"]>> | null = null;
 
+const slugify = (value: string) =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "youtube";
+
 const getYouTubeClient = async () => {
   if (!clientPromise) {
     clientPromise = import("youtubei.js").then(({ Innertube }) => Innertube.create());
@@ -54,12 +61,10 @@ const pickBestThumbnail = (thumbnails: Array<{ height?: number; url?: string; wi
 
 const makeYoutubeSource = (intent: YouTubeIntent, name?: string): Source => ({
   connectionMode: "youtube",
-  id: intent.kind === "youtube-playlist" ? `youtube-playlist:${intent.playlistId}` : `youtube-video:${intent.videoId}`,
+  id: `youtube:${slugify(name?.trim() || "YouTube")}`,
   kind: "external-video",
   location: intent.normalizedUrl,
-  name:
-    name?.trim() ||
-    (intent.kind === "youtube-playlist" ? `YouTube Playlist ${intent.playlistId}` : `YouTube Video ${intent.videoId}`),
+  name: name?.trim() || "YouTube",
   online: true,
   priority: 12,
 });
@@ -115,7 +120,7 @@ const resolveYouTubeVideoImport = async (intent: YouTubeVideoIntent, name?: stri
   const info = await youtube.getBasicInfo(intent.videoId);
   const source = makeYoutubeSource(intent, name);
   const artist = asText(info.basic_info.author) || asText(info.basic_info.channel) || "YouTube";
-  const title = asText(info.basic_info.title) || source.name;
+  const title = asText(info.basic_info.title) || intent.videoId;
   const thumbnailUrl = pickBestThumbnail(info.basic_info.thumbnail);
   const playlistLabel = intent.playlistId ? `YouTube Mix ${intent.playlistId}` : "YouTube";
   const duration = typeof info.basic_info.duration === "number" ? info.basic_info.duration : 0;
@@ -178,11 +183,11 @@ const resolveYouTubePlaylistImport = async (intent: YouTubePlaylistIntent, name?
     pushItems(playlist.items as Array<any>);
   }
 
-  const label = name?.trim() || playlist.info.title || source.name;
+  const label = name?.trim() || "YouTube";
   source.name = label;
 
   return {
-    draft: makeDraft(intent, label, tracks.length),
+    draft: makeDraft(intent, name?.trim() || playlist.info.title || label, tracks.length),
     source,
     tracks,
   };

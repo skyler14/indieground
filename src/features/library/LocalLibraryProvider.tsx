@@ -15,6 +15,7 @@ interface LocalLibraryContextValue {
   importedTracks: Track[];
   unifiedTracks: UnifiedTrack[];
   sources: Source[];
+  registeredSources: Source[];
   cacheEntries: CacheEntry[];
   playlists: typeof seedPlaylists;
   isReady: boolean;
@@ -35,6 +36,8 @@ interface LocalLibraryContextValue {
     source: Source;
     tracks: Track[];
   }) => Promise<void>;
+  updateRegisteredSource: (input: { sourceId: string; name: string }) => Promise<void>;
+  removeRegisteredSource: (sourceId: string) => Promise<void>;
   resolveTrackStream: (trackId: string) => Promise<string>;
   resolveTrackBlob: (trackId: string) => Promise<Blob>;
   clearImportSummary: () => void;
@@ -46,6 +49,7 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
   const [importedTracks, setImportedTracks] = useState<Track[]>([]);
   const [unifiedTracks, setUnifiedTracks] = useState<UnifiedTrack[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
+  const [registeredSources, setRegisteredSources] = useState<Source[]>([]);
   const [importDrafts, setImportDrafts] = useState<ImportRouteDraft[]>([]);
   const [isReady, setIsReady] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
@@ -62,6 +66,7 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
 
       setImportDrafts(result.importDrafts);
       setImportedTracks(result.importedTracks);
+      setRegisteredSources(result.registeredSources);
       setUnifiedTracks(result.unifiedTracks);
       setSources(result.sources);
       setIsReady(true);
@@ -84,6 +89,7 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
       const result = await localLibraryStore.importFiles(files);
       setImportDrafts(result.importDrafts);
       setImportedTracks(result.importedTracks);
+      setRegisteredSources(result.registeredSources ?? []);
       setUnifiedTracks(result.unifiedTracks);
       setSources(result.sources);
       setLastImportSummary({ added: result.added, ignored: result.ignored, skipped: result.skipped });
@@ -104,6 +110,7 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
         const result = await localLibraryStore.registerRemoteSource(input);
         setImportDrafts(result.importDrafts);
         setImportedTracks(result.importedTracks);
+        setRegisteredSources(result.registeredSources ?? []);
         setUnifiedTracks(result.unifiedTracks);
         setSources(result.sources);
       } catch (error) {
@@ -124,12 +131,47 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
       const result = await localLibraryStore.registerResolvedSourceTracks(input);
       setImportDrafts(result.importDrafts);
       setImportedTracks(result.importedTracks);
+      setRegisteredSources(result.registeredSources ?? []);
       setUnifiedTracks(result.unifiedTracks);
       setSources(result.sources);
       setLastImportSummary({ added: result.added, ignored: result.ignored, skipped: result.skipped });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Resolved source registration failed";
       setLastImportError(message);
+    } finally {
+      setIsImporting(false);
+    }
+  }, []);
+
+  const updateRegisteredSource = useCallback(async (input: { sourceId: string; name: string }) => {
+    setIsImporting(true);
+    try {
+      setLastImportError(null);
+      const result = await localLibraryStore.updateRegisteredSource(input);
+      setImportDrafts(result.importDrafts);
+      setImportedTracks(result.importedTracks);
+      setRegisteredSources(result.registeredSources ?? []);
+      setUnifiedTracks(result.unifiedTracks);
+      setSources(result.sources);
+    } catch (error) {
+      setLastImportError(error instanceof Error ? error.message : "Registered source update failed");
+    } finally {
+      setIsImporting(false);
+    }
+  }, []);
+
+  const removeRegisteredSource = useCallback(async (sourceId: string) => {
+    setIsImporting(true);
+    try {
+      setLastImportError(null);
+      const result = await localLibraryStore.removeRegisteredSource(sourceId);
+      setImportDrafts(result.importDrafts);
+      setImportedTracks(result.importedTracks);
+      setRegisteredSources(result.registeredSources ?? []);
+      setUnifiedTracks(result.unifiedTracks);
+      setSources(result.sources);
+    } catch (error) {
+      setLastImportError(error instanceof Error ? error.message : "Registered source removal failed");
     } finally {
       setIsImporting(false);
     }
@@ -158,6 +200,7 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
       importedTracks,
       unifiedTracks,
       sources,
+      registeredSources,
       cacheEntries,
       playlists: seedPlaylists,
       isReady,
@@ -169,6 +212,8 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
       importFiles,
       registerRemoteSource,
       registerResolvedSourceTracks,
+      updateRegisteredSource,
+      removeRegisteredSource,
       resolveTrackBlob,
       resolveTrackStream,
       clearImportSummary,
@@ -189,7 +234,10 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
       resolveTrackBlob,
       resolveTrackStream,
       sources,
+      registeredSources,
       unifiedTracks,
+      removeRegisteredSource,
+      updateRegisteredSource,
     ],
   );
 

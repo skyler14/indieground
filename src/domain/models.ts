@@ -134,6 +134,7 @@ export interface QueueItem {
 export interface Source {
   id: string;
   name: string;
+  groupLabel?: string;
   kind: SourceKind;
   connectionMode: SourceConnectionMode;
   location: string;

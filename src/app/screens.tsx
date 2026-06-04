@@ -459,6 +459,13 @@ export const DownloadsPage = () => {
     () => sources.filter((source) => source.kind === "local-import" || source.kind === "user-remote"),
     [sources],
   );
+  const groupedLibraryItems = useMemo(() => {
+    const sourceKindMap = new Map(sources.map((source) => [source.id, source.kind]));
+    return unifiedTracks.filter((entry) => {
+      const sourceKind = sourceKindMap.get(entry.track.sourceId);
+      return sourceKind && sourceKind !== "public-manifest";
+    });
+  }, [sources, unifiedTracks]);
 
   useEffect(() => {
     if (!policyMenuOpen) {
@@ -510,12 +517,11 @@ export const DownloadsPage = () => {
       </section>
 
       <div className="workspace-grid workspace-grid-imported">
-        <Card className="glass-panel bg-white/0 relative">
-          <Card.Header>
-            <div className="flex w-full items-start justify-between gap-4">
+        <section className="relative source-management-surface">
+          <div className="flex w-full items-start justify-between gap-4 pb-3">
               <div>
-                <Card.Title>Imported media</Card.Title>
-                <Card.Description>Browse imported media in a nested source-first library view. Child rows are grouped lazily as branches open.</Card.Description>
+                <h2 className="text-xl font-semibold">Imported media</h2>
+                <p className="mt-1 text-sm text-[var(--theme-colors-muted)]">Source-grouped cache management with collapsible folders, direct track actions, and source-level rules.</p>
               </div>
               <div ref={policyMenuRef} className="import-policy-menu-wrap">
                 <button
@@ -590,16 +596,15 @@ export const DownloadsPage = () => {
                 ) : null}
               </div>
             </div>
-          </Card.Header>
-          <Card.Content className="space-y-3">
+          <div className="space-y-3">
             <HierarchyTrackTable
-              items={unifiedTracks}
+              items={groupedLibraryItems}
               selectedTrackIds={selectedTrackIds}
               onOpenPolicyMenu={() => setPolicyMenuOpen(true)}
               onSelectionChange={setSelectedTrackIds}
             />
-          </Card.Content>
-        </Card>
+          </div>
+        </section>
       </div>
     </div>
   );

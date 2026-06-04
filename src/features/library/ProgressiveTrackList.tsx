@@ -55,11 +55,20 @@ export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
   const visibleItems = useMemo(() => items.slice(0, visibleCount), [items, visibleCount]);
 
   return (
-    <div className="track-list">
+    <div className="track-table">
+      <div className="track-table-header">
+        <div>Name</div>
+        <div>Artist</div>
+        <div>Album</div>
+        <div>Source</div>
+        <div className="track-table-header-time">Time</div>
+        <div />
+      </div>
+      <div className="track-table-body">
       {visibleItems.map((entry) => (
         <div
           key={entry.canonicalId}
-          className={`track-row track-row-progressive ${currentTrack.contentHash === entry.track.contentHash ? "track-row-active" : ""}`}
+          className={`track-table-row track-row-progressive ${currentTrack.contentHash === entry.track.contentHash ? "track-table-row-active" : ""}`}
           onClick={() => playTrack(entry.track, queue)}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {
@@ -70,20 +79,16 @@ export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
           role="button"
           tabIndex={0}
         >
-          <div className="flex min-w-0 items-center gap-4">
-            <img alt={entry.track.album} className="h-14 w-14 rounded-[18px] object-cover" src={entry.track.artworkUrl} />
-            <div className="min-w-0 text-left">
+          <div className="track-table-name">
+            <img alt={entry.track.album} className="track-table-artwork" src={entry.track.artworkThumbUrl || entry.track.artworkUrl} />
+            <div className="min-w-0">
               <p className="truncate text-sm font-semibold">{entry.track.title}</p>
-              <p className="truncate text-sm text-[var(--theme-colors-muted)]">
-                {entry.track.artist} · {entry.track.album}
-              </p>
-              {entry.track.relativePath ? (
-                <p className="truncate text-xs text-[var(--theme-colors-muted)]">{entry.track.relativePath}</p>
-              ) : null}
+              {entry.track.relativePath ? <p className="truncate text-xs text-[var(--theme-colors-muted)]">{entry.track.relativePath}</p> : null}
             </div>
           </div>
-
-          <div className="hidden flex-wrap justify-end gap-2 lg:flex">
+          <div className="track-table-cell truncate">{entry.track.artist}</div>
+          <div className="track-table-cell truncate">{entry.track.album}</div>
+          <div className="track-table-cell track-table-source">
             {entry.availability.map((availability) => {
               const label = sourceKindLabel[availability];
               return (
@@ -93,11 +98,8 @@ export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
               );
             })}
           </div>
-
-          <div className="flex items-center gap-3">
-            <span className="hidden text-sm text-[var(--theme-colors-muted)] sm:inline">
-              {formatDuration(entry.track.duration)}
-            </span>
+          <div className="track-table-time">{formatDuration(entry.track.duration)}</div>
+          <div className="track-table-actions">
             <Button
               isIconOnly
               size="sm"
@@ -109,6 +111,7 @@ export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
           </div>
         </div>
       ))}
+      </div>
       {visibleCount < items.length ? <div ref={sentinelRef} className="track-list-sentinel" /> : null}
     </div>
   );

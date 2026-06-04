@@ -37,12 +37,22 @@ interface PreparedImport {
 interface RegisteredRemoteSource {
   id: string;
   name: string;
-  kind: SourceKind;
+  groupLabel?: string;
   connectionMode: SourceConnectionMode;
+  kind: SourceKind;
   location: string;
   online: boolean;
   priority: number;
 }
+
+const slugify = (value: string) =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "source";
+
+const buildRegisteredSourceId = (connectionMode: SourceConnectionMode, name: string) => `${connectionMode}:${slugify(name)}`;
 
 const requestToPromise = <T>(request: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -358,6 +368,7 @@ export const localLibraryStore = {
     return {
       importDrafts,
       importedTracks,
+      registeredSources,
       unifiedTracks: buildUnifiedTracks(importedTracks),
       sources: [...baseSources, ...registeredSources],
     };
@@ -397,6 +408,7 @@ export const localLibraryStore = {
       ...summary,
       importDrafts: nextDrafts,
       importedTracks,
+      registeredSources: loadRegisteredSources(),
       unifiedTracks: buildUnifiedTracks(importedTracks),
       sources: [...baseSources, ...loadRegisteredSources()],
     };
@@ -408,7 +420,7 @@ export const localLibraryStore = {
     name: string;
   }) {
     const existingSources = loadRegisteredSources();
-    const sourceId = `remote-${crypto.randomUUID()}`;
+    const sourceId = buildRegisteredSourceId(input.connectionMode, input.name);
     const nextSource: RegisteredRemoteSource = {
       id: sourceId,
       name: input.name,
@@ -418,7 +430,9 @@ export const localLibraryStore = {
       online: true,
       priority: 10 + existingSources.length,
     };
-    const nextSources = [nextSource, ...existingSources];
+    const nextSources = existingSources.some((source) => source.id === sourceId)
+      ? existingSources.map((source) => (source.id === sourceId ? { ...source, ...nextSource } : source))
+      : [nextSource, ...existingSources];
     saveRegisteredSources(nextSources);
 
     const drafts = loadImportDrafts();
@@ -443,6 +457,7 @@ export const localLibraryStore = {
     return {
       importDrafts: nextDrafts,
       importedTracks,
+      registeredSources: nextSources,
       unifiedTracks: buildUnifiedTracks(importedTracks),
       sources: [...baseSources, ...nextSources],
     };
@@ -478,6 +493,61 @@ export const localLibraryStore = {
       skipped: 0,
       importDrafts: nextDrafts,
       importedTracks,
+      registeredSources: nextSources,
+      unifiedTracks: buildUnifiedTracks(importedTracks),
+      sources: [...baseSources, ...nextSources],
+    };
+  },
+  async updateRegisteredSource(input: { sourceId: string; name: string }) {
+    const existingSources = loadRegisteredSources();
+    const source = existingSources.find((entry) => entry.id === input.sourceId);
+
+    if (!source) {
+      throw new Error(`Registered source not found: ${input.sourceId}`);
+    }
+
+    const nextSourceId = buildRegisteredSourceId(source.connectionMode, input.name);
+    const nextSources = existingSources
+      .filter((entry) => entry.id !== input.sourceId && entry.id !== nextSourceId)
+      .concat({
+        ...source,
+        id: nextSourceId,
+        name: input.name,
+      });
+
+    const nextTracks = loadRegisteredTracks().map((track) =>
+      track.sourceId === input.sourceId ? { ...track, sourceId: nextSourceId } : track,
+    );
+
+    saveRegisteredSources(nextSources);
+    saveRegisteredTracks(nextTracks);
+
+    const importedTracks = await loadImportedTracks();
+    return {
+      importDrafts: loadImportDrafts(),
+      importedTracks,
+      registeredSources: nextSources,
+      unifiedTracks: buildUnifiedTracks(importedTracks),
+      sources: [...baseSources, ...nextSources],
+    };
+  },
+  async removeRegisteredSource(sourceId: string) {
+    const nextSources = loadRegisteredSources().filter((source) => source.id !== sourceId);
+    const nextTracks = loadRegisteredTracks().filter((track) => track.sourceId !== sourceId);
+    saveRegisteredSources(nextSources);
+    saveRegisteredTracks(nextTracks);
+
+    const nextDrafts = loadImportDrafts().filter((draft) => {
+      const targetSource = nextSources.find((source) => source.location === draft.target || source.name === draft.label);
+      return Boolean(targetSource) || draft.status !== "imported";
+    });
+    saveImportDrafts(nextDrafts);
+
+    const importedTracks = await loadImportedTracks();
+    return {
+      importDrafts: nextDrafts,
+      importedTracks,
+      registeredSources: nextSources,
       unifiedTracks: buildUnifiedTracks(importedTracks),
       sources: [...baseSources, ...nextSources],
     };

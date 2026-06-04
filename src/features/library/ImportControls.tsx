@@ -37,8 +37,11 @@ export const ImportControls = () => {
     isImporting,
     lastImportError,
     lastImportSummary,
+    registeredSources,
+    removeRegisteredSource,
     registerRemoteSource,
     registerResolvedSourceTracks,
+    updateRegisteredSource,
   } = useLocalLibrary();
   const [urlInput, setUrlInput] = useState("");
   const [urlName, setUrlName] = useState("");
@@ -57,6 +60,10 @@ export const ImportControls = () => {
   }, []);
 
   const recentDrafts = useMemo(() => importDrafts.slice(0, 6), [importDrafts]);
+  const editableSources = useMemo(
+    () => registeredSources.filter((source) => !source.id.startsWith("remote-legacy:")),
+    [registeredSources],
+  );
 
   const onPickFiles = async (files: FileList | null, input: HTMLInputElement | null) => {
     if (!files?.length) {
@@ -105,6 +112,20 @@ export const ImportControls = () => {
     const normalizedUrl = remoteUrl.trim();
 
     if (!normalizedUrl) {
+      return;
+    }
+
+    const analyzedTarget = analyzeUrlImportTarget(normalizedUrl);
+
+    if (analyzedTarget && (analyzedTarget.kind === "youtube-playlist" || analyzedTarget.kind === "youtube-video")) {
+      if (!YOUTUBE_IMPORT_ENABLED) {
+        throw new Error("YouTube URL intake is disabled in this build.");
+      }
+
+      const resolved = await resolveYouTubeImport(analyzedTarget, remoteName.trim() || undefined);
+      await registerResolvedSourceTracks(resolved);
+      setRemoteUrl("");
+      setRemoteName("");
       return;
     }
 
@@ -193,7 +214,7 @@ export const ImportControls = () => {
               <div className="import-pane-copy">
                 <p className="import-pane-title">Remote library root</p>
                 <p className="import-pane-body">
-                  Registers a remote filesystem or bucket root so future indexers and caching hooks have a clean source target.
+                  Registers a remote filesystem or bucket root so future indexers and caching hooks have a clean source target. YouTube URLs pasted here are auto-routed into URL import instead.
                 </p>
               </div>
               <div className="import-form-grid">
@@ -268,6 +289,54 @@ export const ImportControls = () => {
                 ))
               ) : (
                 <div className="import-intake-empty">No intake routes yet.</div>
+              )}
+            </div>
+            <div className="import-pane-copy">
+              <p className="import-pane-title">Registered source groups</p>
+              <p className="import-pane-body">Rename a source to regroup it. Matching labels collapse into the same source category.</p>
+            </div>
+            <div className="import-intake-list">
+              {editableSources.length ? (
+                editableSources.map((source) => (
+                  <div key={source.id} className="import-intake-item">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{source.name}</p>
+                        <p className="truncate text-sm text-[var(--theme-colors-muted)]">{source.location}</p>
+                      </div>
+                      <Chip color="accent" size="sm" variant="soft">
+                        {source.connectionMode}
+                      </Chip>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => {
+                          const nextName = window.prompt("Rename source group", source.name)?.trim();
+                          if (nextName) {
+                            void updateRegisteredSource({ sourceId: source.id, name: nextName });
+                          }
+                        }}
+                      >
+                        Rename
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => {
+                          if (window.confirm(`Remove source "${source.name}" and its registered tracks?`)) {
+                            void removeRegisteredSource(source.id);
+                          }
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="import-intake-empty">No registered remote or video sources yet.</div>
               )}
             </div>
           </aside>
