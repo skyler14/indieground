@@ -417,6 +417,10 @@ input {
   color: var(--theme-colors-muted);
 }
 
+.import-pane-body-compact {
+  font-size: 0.82rem;
+}
+
 .import-form-grid {
   display: grid;
   gap: 0.8rem;
@@ -433,6 +437,32 @@ input {
   border-radius: 20px;
   background: rgba(255, 248, 235, 0.04);
   padding: 0.9rem 1rem;
+}
+
+.import-controls-compact .import-workbench-grid {
+  grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
+  gap: 0.85rem;
+}
+
+.import-controls-compact .import-pane,
+.import-controls-compact .import-intake-rail {
+  gap: 0.75rem;
+}
+
+.import-controls-compact .import-pane-section {
+  gap: 0.65rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 16px;
+}
+
+.import-controls-compact .import-pane-title {
+  font-size: 0.92rem;
+}
+
+.import-controls-compact .import-intake-item,
+.import-controls-compact .import-intake-empty {
+  border-radius: 16px;
+  padding: 0.7rem 0.85rem;
 }
 
 .import-intake-empty {

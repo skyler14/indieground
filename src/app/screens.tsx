@@ -305,7 +305,6 @@ export const HomePage = () => {
       </section>
 
       <section className="workspace-grid">
-        <ImportControls />
         <Card className="glass-panel min-h-[320px] bg-white/0">
           <Card.Header>
             <Card.Title>What works now</Card.Title>
@@ -381,7 +380,6 @@ export const LibraryPage = () => {
         </div>
       </section>
 
-      <ImportControls />
       <ProgressiveTrackList items={unifiedTracks} />
     </div>
   );
@@ -518,6 +516,9 @@ export const DownloadsPage = () => {
 
       <div className="workspace-grid workspace-grid-imported">
         <section className="relative source-management-surface">
+          <div className="pb-4">
+            <ImportControls compact />
+          </div>
           <div className="flex w-full items-start justify-between gap-4 pb-3">
               <div>
                 <h2 className="text-xl font-semibold">Imported media</h2>

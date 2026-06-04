@@ -28,7 +28,7 @@ const deriveDisplayName = (input: string) => {
   }
 };
 
-export const ImportControls = () => {
+export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
   const {
     clearImportSummary,
     importDrafts,
@@ -140,12 +140,14 @@ export const ImportControls = () => {
   };
 
   return (
-    <Card className="glass-panel bg-white/0">
+    <Card className={`glass-panel bg-white/0 ${compact ? "import-controls-compact" : ""}`}>
       <Card.Header>
         <div className="w-full">
-          <Card.Title>Import workbench</Card.Title>
+          <Card.Title>{compact ? "Source intake" : "Import workbench"}</Card.Title>
           <Card.Description>
-            Intake stays route-first: files, folders, manifest URLs, and remote roots are registered cleanly before any heavier indexing or transfer behavior is introduced.
+            {compact
+              ? "Add local media, manifests, or source URLs without leaving cache management."
+              : "Intake stays route-first: files, folders, manifest URLs, and remote roots are registered cleanly before any heavier indexing or transfer behavior is introduced."}
           </Card.Description>
         </div>
       </Card.Header>
@@ -155,7 +157,7 @@ export const ImportControls = () => {
             <div className="import-pane-section">
               <div className="import-pane-copy">
                 <p className="import-pane-title">Local files and folders</p>
-                <p className="import-pane-body">
+                <p className={`import-pane-body ${compact ? "import-pane-body-compact" : ""}`}>
                   Copies selected audio into browser-managed storage and keeps the relative folder path when available.
                 </p>
               </div>
@@ -184,7 +186,7 @@ export const ImportControls = () => {
             <div className="import-pane-section">
               <div className="import-pane-copy">
                 <p className="import-pane-title">URL import</p>
-                <p className="import-pane-body">
+                <p className={`import-pane-body ${compact ? "import-pane-body-compact" : ""}`}>
                   Accepts manifest URLs like otokei.json and, when enabled, YouTube video or playlist URLs through the same intake router.
                 </p>
               </div>
@@ -213,7 +215,7 @@ export const ImportControls = () => {
             <div className="import-pane-section">
               <div className="import-pane-copy">
                 <p className="import-pane-title">Remote library root</p>
-                <p className="import-pane-body">
+                <p className={`import-pane-body ${compact ? "import-pane-body-compact" : ""}`}>
                   Registers a remote filesystem or bucket root so future indexers and caching hooks have a clean source target. YouTube URLs pasted here are auto-routed into URL import instead.
                 </p>
               </div>
