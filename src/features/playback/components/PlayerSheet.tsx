@@ -4,7 +4,6 @@ import {
   Pause,
   Pin,
   Play,
-  Repeat,
   Search,
   Shuffle,
   SkipBack,
@@ -12,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { usePlayback } from "../PlaybackProvider";
+import { RepeatModeButton } from "./RepeatModeButton";
 
 const formatClock = (ms: number) => {
   const totalSeconds = Math.floor(ms / 1000);
@@ -26,6 +26,7 @@ export const PlayerSheet = () => {
     currentTrack,
     cycleRepeatMode,
     durationMs,
+    infiniteLoopAvailability,
     isPlaying,
     nextTrack,
     pinnedTrackIds,
@@ -35,6 +36,7 @@ export const PlayerSheet = () => {
     progressMs,
     queue,
     queueIndex,
+    repeatMode,
     seek,
     setBackdropMode,
     shuffleEnabled,
@@ -102,9 +104,11 @@ export const PlayerSheet = () => {
                 <Button isIconOnly variant="ghost" onPress={nextTrack}>
                   <SkipForward size={18} />
                 </Button>
-                <Button isIconOnly variant="ghost" onPress={cycleRepeatMode}>
-                  <Repeat size={18} />
-                </Button>
+                <RepeatModeButton
+                  infiniteAvailability={infiniteLoopAvailability}
+                  mode={repeatMode}
+                  onPress={() => cycleRepeatMode()}
+                />
               </div>
             </div>
           </section>

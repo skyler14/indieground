@@ -13,13 +13,14 @@ import {
   UserRound,
   Wifi,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { sourceKindLabel } from "../domain/library";
 import { playlists } from "../domain/mock-data";
 import type { ImportBehaviorPolicy, UnifiedTrack } from "../domain/models";
 import { HierarchyTrackTable } from "../features/library/HierarchyTrackTable";
 import { ImportControls } from "../features/library/ImportControls";
 import { useLocalLibrary } from "../features/library/LocalLibraryProvider";
+import { ProgressiveTrackList } from "../features/library/ProgressiveTrackList";
 import { policyPresets, useSourcePreferences } from "../features/library/SourcePreferencesProvider";
 import { usePlayback } from "../features/playback/PlaybackProvider";
 
@@ -52,84 +53,25 @@ const UNIT_SCALE: Record<StorageUnit, number> = {
   TB: 1024 * 1024,
 };
 
-const formatMegabytes = (megabytes: number) => {
-  if (megabytes >= 1024) {
-    return `${(megabytes / 1024).toFixed(1)} GB`;
+const formatMegabytes = (megabytes: number | null | undefined) => {
+  const safeValue = Number.isFinite(megabytes) ? Number(megabytes) : 0;
+
+  if (safeValue >= 1024) {
+    return `${(safeValue / 1024).toFixed(1)} GB`;
   }
 
-  return `${megabytes.toFixed(1)} MB`;
+  return `${safeValue.toFixed(1)} MB`;
 };
 
 const formatUnitValue = (valueMb: number, unit: StorageUnit) => {
-  const scaled = valueMb / UNIT_SCALE[unit];
+  const safeValue = Number.isFinite(valueMb) ? valueMb : 0;
+  const scaled = safeValue / UNIT_SCALE[unit];
 
   if (Number.isInteger(scaled)) {
     return String(scaled);
   }
 
   return scaled.toFixed(unit === "KB" ? 0 : 2).replace(/\.?0+$/, "");
-};
-
-const TrackList = ({ items }: { items: UnifiedTrack[] }) => {
-  const { currentTrack, pinnedTrackIds, playTrack, queue, togglePinned } = usePlayback();
-
-  return (
-    <div className="track-list">
-      {items.map((entry) => (
-        <div
-          key={entry.canonicalId}
-          className={`track-row ${currentTrack.contentHash === entry.track.contentHash ? "track-row-active" : ""}`}
-          onClick={() => playTrack(entry.track, queue)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              playTrack(entry.track, queue);
-            }
-          }}
-          role="button"
-          tabIndex={0}
-        >
-          <div className="flex min-w-0 items-center gap-4">
-            <img alt={entry.track.album} className="h-14 w-14 rounded-[18px] object-cover" src={entry.track.artworkUrl} />
-            <div className="min-w-0 text-left">
-              <p className="truncate text-sm font-semibold">{entry.track.title}</p>
-              <p className="truncate text-sm text-[var(--theme-colors-muted)]">
-                {entry.track.artist} · {entry.track.album}
-              </p>
-              {entry.track.relativePath ? (
-                <p className="truncate text-xs text-[var(--theme-colors-muted)]">{entry.track.relativePath}</p>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="hidden flex-wrap justify-end gap-2 lg:flex">
-            {entry.availability.map((availability) => {
-              const label = sourceKindLabel[availability];
-              return (
-                <Chip key={availability} color={availabilityTone[label]} size="sm" variant="soft">
-                  {label}
-                </Chip>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span className="hidden text-sm text-[var(--theme-colors-muted)] sm:inline">
-              {formatDuration(entry.track.duration)}
-            </span>
-            <Button
-              isIconOnly
-              size="sm"
-              variant={pinnedTrackIds.includes(entry.track.id) ? "secondary" : "ghost"}
-              onPress={() => togglePinned(entry.track.id)}
-            >
-              <CloudDownload size={16} />
-            </Button>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
 };
 
 const CacheBudgetControl = ({
@@ -440,7 +382,7 @@ export const LibraryPage = () => {
       </section>
 
       <ImportControls />
-      <TrackList items={unifiedTracks} />
+      <ProgressiveTrackList items={unifiedTracks} />
     </div>
   );
 };
@@ -448,18 +390,25 @@ export const LibraryPage = () => {
 export const SearchPage = () => {
   const [value, setValue] = useState("");
   const { unifiedTracks } = useLocalLibrary();
+  const deferredValue = useDeferredValue(value);
+  const searchIndex = useMemo(
+    () =>
+      unifiedTracks.map((entry) => ({
+        entry,
+        haystack: [entry.track.title, entry.track.artist, entry.track.album, entry.track.relativePath ?? ""]
+          .join(" ")
+          .toLowerCase(),
+      })),
+    [unifiedTracks],
+  );
   const filtered = useMemo(() => {
-    if (!value.trim()) {
+    if (!deferredValue.trim()) {
       return unifiedTracks;
     }
 
-    const query = value.toLowerCase();
-    return unifiedTracks.filter((entry) =>
-      [entry.track.title, entry.track.artist, entry.track.album, entry.track.relativePath ?? ""].some((field) =>
-        field.toLowerCase().includes(query),
-      ),
-    );
-  }, [unifiedTracks, value]);
+    const query = deferredValue.toLowerCase();
+    return searchIndex.filter(({ haystack }) => haystack.includes(query)).map(({ entry }) => entry);
+  }, [deferredValue, searchIndex, unifiedTracks]);
 
   return (
     <div className="page-stack">
@@ -482,7 +431,7 @@ export const SearchPage = () => {
             onChange={(event) => setValue(event.target.value)}
           />
         </div>
-        <TrackList items={filtered} />
+        <ProgressiveTrackList items={filtered} />
       </div>
     </div>
   );

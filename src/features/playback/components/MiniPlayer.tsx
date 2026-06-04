@@ -2,6 +2,7 @@ import { Button, Chip } from "@heroui/react";
 import { Pause, Pin, Play, Radio, RotateCcw, RotateCw, SkipBack, SkipForward, Volume2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { usePlayback } from "../PlaybackProvider";
+import { RepeatModeButton } from "./RepeatModeButton";
 
 const formatTime = (ms: number) => {
   const totalSeconds = Math.floor(ms / 1000);
@@ -12,19 +13,27 @@ const formatTime = (ms: number) => {
 
 export const MiniPlayer = () => {
   const {
+    adjustVolume,
+    cycleRepeatMode,
     currentTrack,
     durationMs,
+    infiniteLoopAvailability,
+    isMuted,
     isPlaying,
     nextTrack,
     pinnedTrackIds,
     progressMs,
     previousTrack,
+    repeatMode,
     seek,
     seekRelative,
+    setVolume,
     sourceStatus,
+    toggleMute,
     togglePinned,
     togglePlay,
     togglePlayer,
+    volume,
   } = usePlayback();
 
   const [modifierStepSeconds, setModifierStepSeconds] = useState(10);
@@ -97,6 +106,26 @@ export const MiniPlayer = () => {
         return;
       }
 
+      if (event.key === "t" || event.key === "T") {
+        cycleRepeatMode();
+        return;
+      }
+
+      if (event.key === "-" || event.key === "_") {
+        adjustVolume(-0.05);
+        return;
+      }
+
+      if (event.key === "=" || event.key === "+") {
+        adjustVolume(0.05);
+        return;
+      }
+
+      if (event.key === "v" || event.key === "V") {
+        toggleMute();
+        return;
+      }
+
       if (event.key === "r" || event.key === "R") {
         togglePlayer(true);
       }
@@ -114,7 +143,7 @@ export const MiniPlayer = () => {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onKeyUp);
     };
-  }, [currentTrack.id, nextTrack, previousTrack, seekRelative, togglePinned, togglePlay, togglePlayer]);
+  }, [adjustVolume, currentTrack.id, cycleRepeatMode, nextTrack, previousTrack, seekRelative, toggleMute, togglePinned, togglePlay, togglePlayer]);
 
   return (
     <div className="player-dock">
@@ -137,12 +166,32 @@ export const MiniPlayer = () => {
 
       <div className="player-dock-main">
         <button className="player-track cursor-pointer text-left" onClick={() => togglePlayer(true)} type="button">
-          <img alt={currentTrack.album} className="h-14 w-14 rounded-[18px] object-cover" src={currentTrack.artworkUrl} />
+          <div className="player-track-artwork">
+            <img alt={currentTrack.album} className="h-14 w-14 rounded-[18px] object-cover" src={currentTrack.artworkUrl} />
+            <RepeatModeButton
+              infiniteAvailability={infiniteLoopAvailability}
+              mode={repeatMode}
+              onPress={(event) => {
+                event.stopPropagation();
+                cycleRepeatMode();
+              }}
+            />
+          </div>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">{currentTrack.title}</p>
             <p className="truncate text-sm text-[var(--theme-colors-muted)]">
               {currentTrack.artist} · {currentTrack.album}
             </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Chip color="accent" size="sm" variant="soft">
+                {sourceStatus}
+              </Chip>
+              {pinnedTrackIds.includes(currentTrack.id) ? (
+                <Chip color="success" size="sm" variant="soft">
+                  Pinned
+                </Chip>
+              ) : null}
+            </div>
           </div>
         </button>
       </div>
@@ -211,14 +260,6 @@ export const MiniPlayer = () => {
       </div>
 
       <div className="hidden items-center gap-3 xl:flex">
-        <Chip color="accent" size="sm" variant="soft">
-          {sourceStatus}
-        </Chip>
-        {pinnedTrackIds.includes(currentTrack.id) ? (
-          <Chip color="success" size="sm" variant="soft">
-            Pinned
-          </Chip>
-        ) : null}
         <div className="player-control-stack">
           <Button isIconOnly className="player-control-button" size="sm" variant="secondary" onPress={() => togglePinned(currentTrack.id)}>
             <Pin size={16} />
@@ -231,11 +272,30 @@ export const MiniPlayer = () => {
           </Button>
           <span className="player-control-kbd">R</span>
         </div>
-        <div className="player-control-stack">
-          <Button isIconOnly className="player-control-button" size="sm" variant="secondary">
-            <Volume2 size={16} />
-          </Button>
-          <span className="player-control-kbd">V</span>
+        <div className="player-volume-cluster">
+          <div className="player-control-stack row-span-2">
+            <Button isIconOnly className="player-control-button" size="sm" variant={isMuted ? "ghost" : "secondary"} onPress={toggleMute}>
+              <Volume2 size={16} />
+            </Button>
+            <span className="player-control-kbd">V</span>
+          </div>
+          <div className="player-volume-meter">
+            <Volume2 className="player-volume-icon" size={14} />
+            <input
+              aria-label="Playback volume"
+              className="player-volume-input"
+              max={1}
+              min={0}
+              step={0.01}
+              type="range"
+              value={isMuted ? 0 : volume}
+              onChange={(event) => setVolume(Number(event.target.value))}
+            />
+          </div>
+          <div className="player-volume-kbd-row">
+            <span className="player-control-kbd">-</span>
+            <span className="player-control-kbd">+</span>
+          </div>
         </div>
       </div>
     </div>

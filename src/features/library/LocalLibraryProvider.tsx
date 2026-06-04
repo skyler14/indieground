@@ -7,7 +7,7 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
-import type { CacheEntry, Source, Track, UnifiedTrack } from "../../domain/models";
+import type { CacheEntry, ImportRouteDraft, Source, SourceConnectionMode, SourceKind, Track, UnifiedTrack } from "../../domain/models";
 import { playlists as seedPlaylists } from "../../domain/mock-data";
 import { buildCacheEntries, localLibraryStore } from "./local-library";
 
@@ -22,8 +22,16 @@ interface LocalLibraryContextValue {
   lastImportError: string | null;
   lastImportSummary: { added: number; ignored: number; skipped: number } | null;
   importedStorageMb: number;
+  importDrafts: ImportRouteDraft[];
   importFiles: (files: File[]) => Promise<void>;
+  registerRemoteSource: (input: {
+    connectionMode: SourceConnectionMode;
+    kind: SourceKind;
+    location: string;
+    name: string;
+  }) => Promise<void>;
   resolveTrackStream: (trackId: string) => Promise<string>;
+  resolveTrackBlob: (trackId: string) => Promise<Blob>;
   clearImportSummary: () => void;
 }
 
@@ -33,6 +41,7 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
   const [importedTracks, setImportedTracks] = useState<Track[]>([]);
   const [unifiedTracks, setUnifiedTracks] = useState<UnifiedTrack[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
+  const [importDrafts, setImportDrafts] = useState<ImportRouteDraft[]>([]);
   const [isReady, setIsReady] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [lastImportError, setLastImportError] = useState<string | null>(null);
@@ -46,6 +55,7 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
         return;
       }
 
+      setImportDrafts(result.importDrafts);
       setImportedTracks(result.importedTracks);
       setUnifiedTracks(result.unifiedTracks);
       setSources(result.sources);
@@ -67,6 +77,7 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
     try {
       setLastImportError(null);
       const result = await localLibraryStore.importFiles(files);
+      setImportDrafts(result.importDrafts);
       setImportedTracks(result.importedTracks);
       setUnifiedTracks(result.unifiedTracks);
       setSources(result.sources);
@@ -79,7 +90,29 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
     }
   }, []);
 
+  const registerRemoteSource = useCallback(
+    async (input: { connectionMode: SourceConnectionMode; kind: SourceKind; location: string; name: string }) => {
+      setIsImporting(true);
+
+      try {
+        setLastImportError(null);
+        const result = await localLibraryStore.registerRemoteSource(input);
+        setImportDrafts(result.importDrafts);
+        setImportedTracks(result.importedTracks);
+        setUnifiedTracks(result.unifiedTracks);
+        setSources(result.sources);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Remote source registration failed";
+        setLastImportError(message);
+      } finally {
+        setIsImporting(false);
+      }
+    },
+    [],
+  );
+
   const resolveTrackStream = useCallback((trackId: string) => localLibraryStore.resolveTrackStream(trackId), []);
+  const resolveTrackBlob = useCallback((trackId: string) => localLibraryStore.resolveTrackBlob(trackId), []);
 
   const clearImportSummary = useCallback(() => {
     setLastImportSummary(null);
@@ -88,7 +121,11 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
 
   const cacheEntries = useMemo(() => buildCacheEntries(importedTracks, []), [importedTracks]);
   const importedStorageMb = useMemo(
-    () => importedTracks.reduce((sum, track) => sum + (track.byteSizeMb ?? 0), 0),
+    () =>
+      importedTracks.reduce((sum, track) => {
+        const nextValue = Number(track.byteSizeMb);
+        return sum + (Number.isFinite(nextValue) ? nextValue : 0);
+      }, 0),
     [importedTracks],
   );
 
@@ -104,7 +141,10 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
       lastImportError,
       lastImportSummary,
       importedStorageMb,
+      importDrafts,
       importFiles,
+      registerRemoteSource,
+      resolveTrackBlob,
       resolveTrackStream,
       clearImportSummary,
     }),
@@ -113,11 +153,14 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
       clearImportSummary,
       importFiles,
       importedStorageMb,
+      importDrafts,
       importedTracks,
       isImporting,
       isReady,
       lastImportError,
       lastImportSummary,
+      registerRemoteSource,
+      resolveTrackBlob,
       resolveTrackStream,
       sources,
       unifiedTracks,

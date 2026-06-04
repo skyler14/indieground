@@ -168,6 +168,8 @@ export const AppShell = () => {
       </div>
 
       <div className={`shell-bottom ${hideRightSidebar ? "shell-bottom-downloads" : ""}`}>
+        <MiniPlayer />
+
         <nav className="mobile-nav">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -181,8 +183,6 @@ export const AppShell = () => {
             );
           })}
         </nav>
-
-        <MiniPlayer />
       </div>
       <PlayerSheet />
     </div>

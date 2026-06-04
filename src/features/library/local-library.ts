@@ -1,13 +1,12 @@
-import type { CacheEntry, Source, Track, UnifiedTrack } from "../../domain/models";
+import type { CacheEntry, ImportRouteDraft, Source, SourceConnectionMode, SourceKind, Track, UnifiedTrack } from "../../domain/models";
 import { createArtwork } from "../../domain/artwork";
 import { mergeUnifiedLibrary } from "../../domain/library";
 import { cacheEntries as seedCacheEntries, sources as seedSources, tracks as seedTracks } from "../../domain/mock-data";
+import { BLOB_STORE, TRACK_STORE, openLocalLibraryDatabase } from "./local-library-db";
 
-const DB_NAME = "indieground-local-library";
-const DB_VERSION = 1;
-const TRACK_STORE = "tracks";
-const BLOB_STORE = "blobs";
 const AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "webm"]);
+const REGISTERED_SOURCE_STORAGE_KEY = "indieground:registered-sources";
+const IMPORT_DRAFT_STORAGE_KEY = "indieground:import-drafts";
 
 export const LOCAL_IMPORT_SOURCE_ID = "local-import-device";
 
@@ -32,6 +31,16 @@ interface PreparedImport {
   track: Track;
 }
 
+interface RegisteredRemoteSource {
+  id: string;
+  name: string;
+  kind: SourceKind;
+  connectionMode: SourceConnectionMode;
+  location: string;
+  online: boolean;
+  priority: number;
+}
+
 const requestToPromise = <T>(request: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -43,26 +52,6 @@ const transactionDone = (transaction: IDBTransaction) =>
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () => reject(transaction.error);
-  });
-
-const openDatabase = () =>
-  new Promise<IDBDatabase>((resolve, reject) => {
-    const request = window.indexedDB.open(DB_NAME, DB_VERSION);
-
-    request.onupgradeneeded = () => {
-      const db = request.result;
-
-      if (!db.objectStoreNames.contains(TRACK_STORE)) {
-        db.createObjectStore(TRACK_STORE, { keyPath: "track.id" });
-      }
-
-      if (!db.objectStoreNames.contains(BLOB_STORE)) {
-        db.createObjectStore(BLOB_STORE);
-      }
-    };
-
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
   });
 
 const hex = (buffer: ArrayBuffer) =>
@@ -139,8 +128,33 @@ const listStoredTrackRecords = async (db: IDBDatabase) => {
   return records;
 };
 
+const readJsonStorage = <T>(key: string, fallback: T): T => {
+  const raw = window.localStorage.getItem(key);
+
+  if (!raw) {
+    return fallback;
+  }
+
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    window.localStorage.removeItem(key);
+    return fallback;
+  }
+};
+
+const writeJsonStorage = (key: string, value: unknown) => {
+  window.localStorage.setItem(key, JSON.stringify(value));
+};
+
+const loadRegisteredSources = () => readJsonStorage<RegisteredRemoteSource[]>(REGISTERED_SOURCE_STORAGE_KEY, []);
+const saveRegisteredSources = (sources: RegisteredRemoteSource[]) => writeJsonStorage(REGISTERED_SOURCE_STORAGE_KEY, sources);
+
+const loadImportDrafts = () => readJsonStorage<ImportRouteDraft[]>(IMPORT_DRAFT_STORAGE_KEY, []);
+const saveImportDrafts = (drafts: ImportRouteDraft[]) => writeJsonStorage(IMPORT_DRAFT_STORAGE_KEY, drafts);
+
 const loadImportedTracks = async () => {
-  const db = await openDatabase();
+  const db = await openLocalLibraryDatabase();
   const records = await listStoredTrackRecords(db);
   db.close();
   return records.map(
@@ -154,7 +168,7 @@ const loadImportedTracks = async () => {
 };
 
 const resolveImportedTrackStream = async (trackId: string) => {
-  const db = await openDatabase();
+  const db = await openLocalLibraryDatabase();
   const trackTransaction = db.transaction(TRACK_STORE, "readonly");
   const trackStore = trackTransaction.objectStore(TRACK_STORE);
   const record = await requestToPromise(trackStore.get(trackId) as IDBRequest<StoredTrackRecord | undefined>);
@@ -178,8 +192,33 @@ const resolveImportedTrackStream = async (trackId: string) => {
   return URL.createObjectURL(blob);
 };
 
+const resolveImportedTrackBlob = async (trackId: string) => {
+  const db = await openLocalLibraryDatabase();
+  const trackTransaction = db.transaction(TRACK_STORE, "readonly");
+  const trackStore = trackTransaction.objectStore(TRACK_STORE);
+  const record = await requestToPromise(trackStore.get(trackId) as IDBRequest<StoredTrackRecord | undefined>);
+  await transactionDone(trackTransaction);
+
+  if (!record) {
+    db.close();
+    throw new Error(`Imported track not found: ${trackId}`);
+  }
+
+  const blobTransaction = db.transaction(BLOB_STORE, "readonly");
+  const blobStore = blobTransaction.objectStore(BLOB_STORE);
+  const blob = await requestToPromise(blobStore.get(record.blobKey) as IDBRequest<Blob | undefined>);
+  await transactionDone(blobTransaction);
+  db.close();
+
+  if (!blob) {
+    throw new Error(`Imported audio payload missing for: ${trackId}`);
+  }
+
+  return blob;
+};
+
 const storeImportedFiles = async (files: File[]) => {
-  const db = await openDatabase();
+  const db = await openLocalLibraryDatabase();
   const existingRecords = await listStoredTrackRecords(db);
   const existingHashes = new Set(existingRecords.map((record) => record.track.contentHash).filter(Boolean));
   const audioFiles = files.filter(isAudioFile);
@@ -260,7 +299,7 @@ export const baseSources: Source[] = [
 ];
 
 export const buildUnifiedTracks = (importedTracks: Track[]): UnifiedTrack[] =>
-  mergeUnifiedLibrary([...importedTracks, ...seedTracks], baseSources);
+  mergeUnifiedLibrary([...importedTracks, ...seedTracks], [...baseSources, ...loadRegisteredSources()]);
 
 export const buildCacheEntries = (importedTracks: Track[], pinnedTrackIds: string[]): CacheEntry[] => {
   const importedEntries = importedTracks.map(
@@ -280,23 +319,92 @@ export const buildCacheEntries = (importedTracks: Track[], pinnedTrackIds: strin
 export const localLibraryStore = {
   async load() {
     const importedTracks = await loadImportedTracks();
+    const registeredSources = loadRegisteredSources();
+    const importDrafts = loadImportDrafts();
     return {
+      importDrafts,
       importedTracks,
       unifiedTracks: buildUnifiedTracks(importedTracks),
-      sources: baseSources,
+      sources: [...baseSources, ...registeredSources],
     };
   },
   async resolveTrackStream(trackId: string) {
     return resolveImportedTrackStream(trackId);
   },
+  async resolveTrackBlob(trackId: string) {
+    return resolveImportedTrackBlob(trackId);
+  },
   async importFiles(files: File[]) {
     const summary = await storeImportedFiles(files);
     const importedTracks = await loadImportedTracks();
+    const drafts = loadImportDrafts();
+    const nextDrafts = [
+      {
+        id: crypto.randomUUID(),
+        kind: files.some((file) => (file as FileWithRelativePath).webkitRelativePath) ? "local-folder" : "local-files",
+        label: files.some((file) => (file as FileWithRelativePath).webkitRelativePath) ? "Local folder import" : "Local file import",
+        target: files.some((file) => (file as FileWithRelativePath).webkitRelativePath)
+          ? ((files[0] as FileWithRelativePath).webkitRelativePath?.split("/")[0] ?? `${files.length} files`)
+          : `${files.length} file${files.length === 1 ? "" : "s"}`,
+        description: `Imported ${summary.added} track${summary.added === 1 ? "" : "s"} into browser storage`,
+        status: "imported",
+        createdAt: new Date().toISOString(),
+      } satisfies ImportRouteDraft,
+      ...drafts,
+    ].slice(0, 18);
+    saveImportDrafts(nextDrafts);
     return {
       ...summary,
+      importDrafts: nextDrafts,
       importedTracks,
       unifiedTracks: buildUnifiedTracks(importedTracks),
-      sources: baseSources,
+      sources: [...baseSources, ...loadRegisteredSources()],
+    };
+  },
+  async registerRemoteSource(input: {
+    connectionMode: SourceConnectionMode;
+    kind: SourceKind;
+    location: string;
+    name: string;
+  }) {
+    const existingSources = loadRegisteredSources();
+    const sourceId = `remote-${crypto.randomUUID()}`;
+    const nextSource: RegisteredRemoteSource = {
+      id: sourceId,
+      name: input.name,
+      kind: input.kind,
+      connectionMode: input.connectionMode,
+      location: input.location,
+      online: true,
+      priority: 10 + existingSources.length,
+    };
+    const nextSources = [nextSource, ...existingSources];
+    saveRegisteredSources(nextSources);
+
+    const drafts = loadImportDrafts();
+    const nextDrafts = [
+      {
+        id: crypto.randomUUID(),
+        kind: input.connectionMode === "remote-filesystem" ? "remote-root" : "manifest-url",
+        label: input.name,
+        target: input.location,
+        description:
+          input.connectionMode === "remote-filesystem"
+            ? "Registered as a remote library root. No media bytes fetched yet."
+            : "Registered as a manifest route. No media bytes fetched yet.",
+        status: "registered",
+        createdAt: new Date().toISOString(),
+      } satisfies ImportRouteDraft,
+      ...drafts,
+    ].slice(0, 18);
+    saveImportDrafts(nextDrafts);
+
+    const importedTracks = await loadImportedTracks();
+    return {
+      importDrafts: nextDrafts,
+      importedTracks,
+      unifiedTracks: buildUnifiedTracks(importedTracks),
+      sources: [...baseSources, ...nextSources],
     };
   },
 };

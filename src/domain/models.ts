@@ -21,6 +21,21 @@ export interface ImportBehaviorPolicy {
   autoPin: boolean;
 }
 
+export type ImportRouteKind = "local-files" | "local-folder" | "manifest-url" | "remote-root";
+export type ImportRouteStatus = "staged" | "registered" | "imported";
+export type RepeatMode = "off" | "all" | "one" | "infinite";
+export type LoopAnalysisFormat = "spotify-audio-analysis" | "indie-fast-v1";
+
+export interface ImportRouteDraft {
+  id: string;
+  kind: ImportRouteKind;
+  label: string;
+  target: string;
+  description: string;
+  status: ImportRouteStatus;
+  createdAt: string;
+}
+
 export interface Track {
   id: string;
   title: string;
@@ -39,6 +54,26 @@ export interface Track {
   relativePath?: string;
   importedAt?: string;
   localOnly?: boolean;
+  analysisUrl?: string;
+  analysisFormat?: LoopAnalysisFormat;
+}
+
+export interface LoopBeat {
+  index: number;
+  startSeconds: number;
+  durationSeconds: number;
+  branchIndices: number[];
+}
+
+export interface TrackLoopAnalysis {
+  format: LoopAnalysisFormat;
+  trackKey: string;
+  generatedAt: string;
+  durationSeconds: number;
+  beatCount: number;
+  branchCount: number;
+  lastBranchPoint: number;
+  beats: LoopBeat[];
 }
 
 export interface AlbumRelease {

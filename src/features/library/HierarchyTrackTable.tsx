@@ -1,8 +1,8 @@
 import { Chip } from "@heroui/react";
-import { ChevronDown, ChevronRight, Settings2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, CloudDownload, Settings2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ImportBehaviorPolicy, UnifiedTrack } from "../../domain/models";
-import { useSourcePreferences } from "./SourcePreferencesProvider";
+import { policyPresets, useSourcePreferences } from "./SourcePreferencesProvider";
 import { usePlayback } from "../playback/PlaybackProvider";
 
 type LibraryRowKind = "source" | "folder" | "track";
@@ -28,12 +28,14 @@ interface HierarchyTrackTableProps {
   onOpenPolicyMenu?: () => void;
 }
 
-const formatMegabytes = (megabytes: number) => {
-  if (megabytes >= 1024) {
-    return `${(megabytes / 1024).toFixed(1)} GB`;
+const formatMegabytes = (megabytes: number | null | undefined) => {
+  const safeValue = Number.isFinite(megabytes) ? Number(megabytes) : 0;
+
+  if (safeValue >= 1024) {
+    return `${(safeValue / 1024).toFixed(1)} GB`;
   }
 
-  return `${megabytes.toFixed(1)} MB`;
+  return `${safeValue.toFixed(1)} MB`;
 };
 
 const getSourceLabel = (entry: UnifiedTrack) => entry.track.relativePath?.split("/")[0] || "Imported From This Device";
@@ -231,11 +233,19 @@ export const HierarchyTrackTable = ({
   onSelectionChange,
   onOpenPolicyMenu,
 }: HierarchyTrackTableProps) => {
-  const { playTrack, queue } = usePlayback();
-  const { getEffectivePolicyForSource, getEffectivePolicyForTrack, getPolicyPresetLabel } = useSourcePreferences();
+  const { pinnedTrackIds, playTrack, queue, setPinnedTracks, togglePinned } = usePlayback();
+  const {
+    getEffectivePolicyForSource,
+    getEffectivePolicyForTrack,
+    getPolicyPresetLabel,
+    updateSourcePolicy,
+    applyPolicyToTracks,
+  } = useSourcePreferences();
   const sourceKeys = useMemo(() => buildSourceGroups(items).map((source) => source.key), [items]);
   const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set(sourceKeys));
   const selectedTrackIdSet = useMemo(() => new Set(selectedTrackIds), [selectedTrackIds]);
+  const [openBranchMenuKey, setOpenBranchMenuKey] = useState<string | null>(null);
+  const branchMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setOpenKeys((current) => {
@@ -252,6 +262,29 @@ export const HierarchyTrackTable = ({
   }, [sourceKeys]);
 
   const visibleRows = useMemo(() => projectVisibleRows(items, openKeys), [items, openKeys]);
+
+  useEffect(() => {
+    if (!openBranchMenuKey) {
+      return;
+    }
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+
+      if (!(target instanceof Node)) {
+        return;
+      }
+
+      if (branchMenuRef.current?.contains(target)) {
+        return;
+      }
+
+      setOpenBranchMenuKey(null);
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [openBranchMenuKey]);
 
   const toggleRowSelection = (trackIds: string[]) => {
     if (!onSelectionChange) {
@@ -270,6 +303,28 @@ export const HierarchyTrackTable = ({
     }
 
     onSelectionChange([...next]);
+  };
+
+  const applyBranchPreset = (row: LibraryVisibleRow, presetKey: keyof typeof policyPresets) => {
+    const nextPolicy = policyPresets[presetKey];
+    applyPolicyToTracks(row.descendantTrackIds, nextPolicy);
+
+    if (row.kind === "source" && row.sourceId) {
+      updateSourcePolicy(row.sourceId, nextPolicy);
+    }
+
+    setOpenBranchMenuKey(null);
+  };
+
+  const downloadBranchNow = (row: LibraryVisibleRow) => {
+    setPinnedTracks(row.descendantTrackIds, true);
+    applyPolicyToTracks(row.descendantTrackIds, policyPresets["keep-offline"]);
+
+    if (row.kind === "source" && row.sourceId) {
+      updateSourcePolicy(row.sourceId, policyPresets["keep-offline"]);
+    }
+
+    setOpenBranchMenuKey(null);
   };
 
   if (!visibleRows.length) {
@@ -297,8 +352,10 @@ export const HierarchyTrackTable = ({
       <div className="library-table-header">
         <div />
         <div>Title</div>
+        <div>Location</div>
         <div>Policy</div>
         <div>Size</div>
+        <div>Actions</div>
       </div>
       <div className="library-table-body">
         {visibleRows.map((row) => {
@@ -335,6 +392,16 @@ export const HierarchyTrackTable = ({
                   </div>
                   <div className="library-table-size">{row.sizeLabel}</div>
                 </button>
+                <div className="library-table-actions">
+                  <button
+                    aria-label={pinnedTrackIds.includes(row.entry.track.id) ? "Remove forced download" : "Force download"}
+                    className={`library-table-icon-button ${pinnedTrackIds.includes(row.entry.track.id) ? "library-table-icon-button-active" : ""}`}
+                    type="button"
+                    onClick={() => togglePinned(row.entry!.track.id)}
+                  >
+                    <CloudDownload size={15} />
+                  </button>
+                </div>
               </div>
             );
           }
@@ -387,6 +454,35 @@ export const HierarchyTrackTable = ({
                 </div>
                 <div className="library-table-size">{row.sizeLabel}</div>
               </button>
+              <div ref={openBranchMenuKey === row.key ? branchMenuRef : undefined} className="library-table-actions">
+                <button
+                  aria-label={`Open ${row.kind} actions`}
+                  className={`library-table-icon-button ${openBranchMenuKey === row.key ? "library-table-icon-button-active" : ""}`}
+                  type="button"
+                  onClick={() => setOpenBranchMenuKey((current) => (current === row.key ? null : row.key))}
+                >
+                  <Settings2 size={15} />
+                </button>
+                {openBranchMenuKey === row.key ? (
+                  <div className="library-row-menu">
+                    <button className="library-row-menu-item" type="button" onClick={() => applyBranchPreset(row, "low-data")}>
+                      Low data
+                    </button>
+                    <button className="library-row-menu-item" type="button" onClick={() => applyBranchPreset(row, "smart-cache")}>
+                      Smart cache
+                    </button>
+                    <button className="library-row-menu-item" type="button" onClick={() => applyBranchPreset(row, "keep-offline")}>
+                      Keep offline
+                    </button>
+                    <button className="library-row-menu-item" type="button" onClick={() => downloadBranchNow(row)}>
+                      Download all
+                    </button>
+                    <button className="library-row-menu-item" type="button" onClick={() => applyBranchPreset(row, "stream-only")}>
+                      Prefer sync / stream
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             </div>
           );
         })}
