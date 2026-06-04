@@ -265,18 +265,18 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
     let active = true;
 
     const setSource = async () => {
-      const needsResolvedStream = currentTrack.localOnly && !currentTrack.streamUrl;
+      const needsResolvedStream = Boolean(currentTrack.streamResolver) || (currentTrack.localOnly && !currentTrack.streamUrl);
       const nextStreamUrl = needsResolvedStream ? await resolveTrackStream(currentTrack.id) : currentTrack.streamUrl;
 
       if (!active) {
-        if (needsResolvedStream) {
+        if (needsResolvedStream && nextStreamUrl.startsWith("blob:")) {
           syncResolvedObjectUrl(null);
           URL.revokeObjectURL(nextStreamUrl);
         }
         return;
       }
 
-      if (needsResolvedStream) {
+      if (needsResolvedStream && nextStreamUrl.startsWith("blob:")) {
         syncResolvedObjectUrl(nextStreamUrl);
       } else {
         syncResolvedObjectUrl(null);

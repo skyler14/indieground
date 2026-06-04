@@ -6,6 +6,7 @@ const sourcePriorityOrder: SourceKind[] = [
   "authorized-device",
   "user-remote",
   "public-manifest",
+  "external-video",
 ];
 
 export const mergeUnifiedLibrary = (tracks: Track[], sources: Source[]): UnifiedTrack[] => {
@@ -51,6 +52,7 @@ export const sourceKindLabel: Record<SourceKind, string> = {
   "authorized-device": "On another device",
   "user-remote": "On my server",
   "public-manifest": "Public",
+  "external-video": "Video stream",
 };
 
 export const sourceOriginLabel: Record<SourceKind, string> = {
@@ -59,4 +61,5 @@ export const sourceOriginLabel: Record<SourceKind, string> = {
   "authorized-device": "Streaming from authorized device",
   "user-remote": "Streaming from remote storage",
   "public-manifest": "Streaming from public rail",
+  "external-video": "Streaming from external video",
 };

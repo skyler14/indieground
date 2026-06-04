@@ -2,11 +2,13 @@ import type { CacheEntry, ImportRouteDraft, Source, SourceConnectionMode, Source
 import { createArtworkBundle } from "../../domain/artwork";
 import { mergeUnifiedLibrary } from "../../domain/library";
 import { cacheEntries as seedCacheEntries, sources as seedSources, tracks as seedTracks } from "../../domain/mock-data";
+import { resolveYouTubeTrackStream } from "../../sources/youtube/youtube-adapter";
 import { buildSidecarImageMap, extractImportedTrackMetadata, isLikelySidecarImage } from "./import-artwork";
 import { BLOB_STORE, TRACK_STORE, openLocalLibraryDatabase } from "./local-library-db";
 
 const AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "webm"]);
 const REGISTERED_SOURCE_STORAGE_KEY = "indieground:registered-sources";
+const REGISTERED_TRACK_STORAGE_KEY = "indieground:registered-tracks";
 const IMPORT_DRAFT_STORAGE_KEY = "indieground:import-drafts";
 
 export const LOCAL_IMPORT_SOURCE_ID = "local-import-device";
@@ -150,6 +152,8 @@ const writeJsonStorage = (key: string, value: unknown) => {
 
 const loadRegisteredSources = () => readJsonStorage<RegisteredRemoteSource[]>(REGISTERED_SOURCE_STORAGE_KEY, []);
 const saveRegisteredSources = (sources: RegisteredRemoteSource[]) => writeJsonStorage(REGISTERED_SOURCE_STORAGE_KEY, sources);
+const loadRegisteredTracks = () => readJsonStorage<Track[]>(REGISTERED_TRACK_STORAGE_KEY, []);
+const saveRegisteredTracks = (tracks: Track[]) => writeJsonStorage(REGISTERED_TRACK_STORAGE_KEY, tracks);
 
 const loadImportDrafts = () => readJsonStorage<ImportRouteDraft[]>(IMPORT_DRAFT_STORAGE_KEY, []);
 const saveImportDrafts = (drafts: ImportRouteDraft[]) => writeJsonStorage(IMPORT_DRAFT_STORAGE_KEY, drafts);
@@ -167,6 +171,8 @@ const loadImportedTracks = async () => {
       }) satisfies Track,
   );
 };
+
+const findRegisteredTrack = (trackId: string) => loadRegisteredTracks().find((track) => track.id === trackId);
 
 const resolveImportedTrackStream = async (trackId: string) => {
   const db = await openLocalLibraryDatabase();
@@ -191,6 +197,21 @@ const resolveImportedTrackStream = async (trackId: string) => {
   }
 
   return URL.createObjectURL(blob);
+};
+
+const resolveDynamicTrackStream = async (trackId: string) => {
+  const track = findRegisteredTrack(trackId);
+
+  if (!track?.streamResolver) {
+    throw new Error(`Dynamic stream resolver missing for: ${trackId}`);
+  }
+
+  switch (track.streamResolver) {
+    case "youtube":
+      return resolveYouTubeTrackStream(track);
+    default:
+      throw new Error(`Unsupported stream resolver for: ${trackId}`);
+  }
 };
 
 const resolveImportedTrackBlob = async (trackId: string) => {
@@ -312,7 +333,7 @@ export const baseSources: Source[] = [
 ];
 
 export const buildUnifiedTracks = (importedTracks: Track[]): UnifiedTrack[] =>
-  mergeUnifiedLibrary([...importedTracks, ...seedTracks], [...baseSources, ...loadRegisteredSources()]);
+  mergeUnifiedLibrary([...importedTracks, ...loadRegisteredTracks(), ...seedTracks], [...baseSources, ...loadRegisteredSources()]);
 
 export const buildCacheEntries = (importedTracks: Track[], pinnedTrackIds: string[]): CacheEntry[] => {
   const importedEntries = importedTracks.map(
@@ -342,6 +363,12 @@ export const localLibraryStore = {
     };
   },
   async resolveTrackStream(trackId: string) {
+    const registeredTrack = findRegisteredTrack(trackId);
+
+    if (registeredTrack?.streamResolver) {
+      return resolveDynamicTrackStream(trackId);
+    }
+
     return resolveImportedTrackStream(trackId);
   },
   async resolveTrackBlob(trackId: string) {
@@ -414,6 +441,41 @@ export const localLibraryStore = {
 
     const importedTracks = await loadImportedTracks();
     return {
+      importDrafts: nextDrafts,
+      importedTracks,
+      unifiedTracks: buildUnifiedTracks(importedTracks),
+      sources: [...baseSources, ...nextSources],
+    };
+  },
+  async registerResolvedSourceTracks(input: {
+    draft: ImportRouteDraft;
+    source: Source;
+    tracks: Track[];
+  }) {
+    const existingSources = loadRegisteredSources();
+    const existingTracks = loadRegisteredTracks();
+    const nextSources = existingSources.some((source) => source.id === input.source.id)
+      ? existingSources.map((source) => (source.id === input.source.id ? input.source : source))
+      : [input.source, ...existingSources];
+    const nextTracksById = new Map(existingTracks.map((track) => [track.id, track]));
+
+    for (const track of input.tracks) {
+      nextTracksById.set(track.id, track);
+    }
+
+    const nextTracks = [...nextTracksById.values()];
+    saveRegisteredSources(nextSources);
+    saveRegisteredTracks(nextTracks);
+
+    const drafts = loadImportDrafts();
+    const nextDrafts = [input.draft, ...drafts.filter((draft) => draft.id !== input.draft.id)].slice(0, 18);
+    saveImportDrafts(nextDrafts);
+
+    const importedTracks = await loadImportedTracks();
+    return {
+      added: input.tracks.length,
+      ignored: 0,
+      skipped: 0,
       importDrafts: nextDrafts,
       importedTracks,
       unifiedTracks: buildUnifiedTracks(importedTracks),

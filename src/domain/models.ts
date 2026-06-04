@@ -3,14 +3,16 @@ export type SourceKind =
   | "local-cache"
   | "authorized-device"
   | "user-remote"
-  | "public-manifest";
+  | "public-manifest"
+  | "external-video";
 
 export type SourceConnectionMode =
   | "browser-copy"
   | "mounted-folder"
   | "remote-manifest"
   | "remote-filesystem"
-  | "device-relay";
+  | "device-relay"
+  | "youtube";
 
 export type ImportCacheMode = "stream-only" | "smart-cache" | "wifi-cache" | "keep-offline";
 export type ImportCellularMode = "allow" | "ask" | "defer";
@@ -21,7 +23,7 @@ export interface ImportBehaviorPolicy {
   autoPin: boolean;
 }
 
-export type ImportRouteKind = "local-files" | "local-folder" | "manifest-url" | "remote-root";
+export type ImportRouteKind = "local-files" | "local-folder" | "manifest-url" | "remote-root" | "youtube-url";
 export type ImportRouteStatus = "staged" | "registered" | "imported";
 export type RepeatMode = "off" | "all" | "one" | "infinite";
 export type LoopAnalysisFormat = "spotify-audio-analysis" | "indie-fast-v1";

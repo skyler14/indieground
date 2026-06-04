@@ -30,6 +30,11 @@ interface LocalLibraryContextValue {
     location: string;
     name: string;
   }) => Promise<void>;
+  registerResolvedSourceTracks: (input: {
+    draft: ImportRouteDraft;
+    source: Source;
+    tracks: Track[];
+  }) => Promise<void>;
   resolveTrackStream: (trackId: string) => Promise<string>;
   resolveTrackBlob: (trackId: string) => Promise<Blob>;
   clearImportSummary: () => void;
@@ -111,6 +116,25 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
     [],
   );
 
+  const registerResolvedSourceTracks = useCallback(async (input: { draft: ImportRouteDraft; source: Source; tracks: Track[] }) => {
+    setIsImporting(true);
+
+    try {
+      setLastImportError(null);
+      const result = await localLibraryStore.registerResolvedSourceTracks(input);
+      setImportDrafts(result.importDrafts);
+      setImportedTracks(result.importedTracks);
+      setUnifiedTracks(result.unifiedTracks);
+      setSources(result.sources);
+      setLastImportSummary({ added: result.added, ignored: result.ignored, skipped: result.skipped });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Resolved source registration failed";
+      setLastImportError(message);
+    } finally {
+      setIsImporting(false);
+    }
+  }, []);
+
   const resolveTrackStream = useCallback((trackId: string) => localLibraryStore.resolveTrackStream(trackId), []);
   const resolveTrackBlob = useCallback((trackId: string) => localLibraryStore.resolveTrackBlob(trackId), []);
 
@@ -144,6 +168,7 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
       importDrafts,
       importFiles,
       registerRemoteSource,
+      registerResolvedSourceTracks,
       resolveTrackBlob,
       resolveTrackStream,
       clearImportSummary,
@@ -160,6 +185,7 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
       lastImportError,
       lastImportSummary,
       registerRemoteSource,
+      registerResolvedSourceTracks,
       resolveTrackBlob,
       resolveTrackStream,
       sources,

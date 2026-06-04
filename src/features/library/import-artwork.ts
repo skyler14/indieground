@@ -249,6 +249,18 @@ const normalizeArtwork = async (blob: Blob, mimeType: string, source: ArtworkSou
   }
 };
 
+export const createRemoteArtworkFromUrl = async (url: string): Promise<ImportArtworkResult> => {
+  const response = await fetch(url);
+
+  if (!response.ok) {
+    throw new Error(`Artwork fetch failed: ${response.status}`);
+  }
+
+  const blob = await response.blob();
+  const mimeType = blob.type || inferMimeType(url);
+  return normalizeArtwork(blob, mimeType, "remote-thumbnail");
+};
+
 const selectEmbeddedPicture = (pictures: EmbeddedPicture[] | undefined) => {
   if (!pictures?.length) {
     return null;

@@ -2,6 +2,9 @@ import { Button, Card, Chip, Input } from "@heroui/react";
 import { FolderPlus, Link2, LoaderCircle, Music2, Server, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ImportRouteDraft } from "../../domain/models";
+import { analyzeUrlImportTarget } from "../../sources/url-intake";
+import { YOUTUBE_IMPORT_ENABLED } from "../../sources/youtube/feature";
+import { resolveYouTubeImport } from "../../sources/youtube/youtube-adapter";
 import { useLocalLibrary } from "./LocalLibraryProvider";
 
 type FileInputWithDirectory = HTMLInputElement & {
@@ -35,9 +38,10 @@ export const ImportControls = () => {
     lastImportError,
     lastImportSummary,
     registerRemoteSource,
+    registerResolvedSourceTracks,
   } = useLocalLibrary();
-  const [manifestUrl, setManifestUrl] = useState("");
-  const [manifestName, setManifestName] = useState("");
+  const [urlInput, setUrlInput] = useState("");
+  const [urlName, setUrlName] = useState("");
   const [remoteUrl, setRemoteUrl] = useState("");
   const [remoteName, setRemoteName] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -66,21 +70,35 @@ export const ImportControls = () => {
     }
   };
 
-  const submitManifestRoute = async () => {
-    const normalizedUrl = manifestUrl.trim();
+  const submitUrlImport = async () => {
+    const normalizedUrl = urlInput.trim();
 
     if (!normalizedUrl) {
+      return;
+    }
+
+    const analyzedTarget = analyzeUrlImportTarget(normalizedUrl);
+
+    if (!analyzedTarget) {
+      return;
+    }
+
+    if ((analyzedTarget.kind === "youtube-playlist" || analyzedTarget.kind === "youtube-video") && YOUTUBE_IMPORT_ENABLED) {
+      const resolved = await resolveYouTubeImport(analyzedTarget, urlName.trim() || undefined);
+      await registerResolvedSourceTracks(resolved);
+      setUrlInput("");
+      setUrlName("");
       return;
     }
 
     await registerRemoteSource({
       connectionMode: "remote-manifest",
       kind: "public-manifest",
-      location: normalizedUrl,
-      name: manifestName.trim() || deriveDisplayName(normalizedUrl),
+      location: analyzedTarget.normalizedUrl,
+      name: urlName.trim() || deriveDisplayName(analyzedTarget.normalizedUrl),
     });
-    setManifestUrl("");
-    setManifestName("");
+    setUrlInput("");
+    setUrlName("");
   };
 
   const submitRemoteRoot = async () => {
@@ -144,29 +162,29 @@ export const ImportControls = () => {
 
             <div className="import-pane-section">
               <div className="import-pane-copy">
-                <p className="import-pane-title">Manifest URL</p>
+                <p className="import-pane-title">URL import</p>
                 <p className="import-pane-body">
-                  Registers a remote manifest route like otokei.json without downloading all referenced media.
+                  Accepts manifest URLs like otokei.json and, when enabled, YouTube video or playlist URLs through the same intake router.
                 </p>
               </div>
               <div className="import-form-grid">
                 <Input
-                  aria-label="Manifest URL"
-                  placeholder="https://example.com/otokei.json"
-                  value={manifestUrl}
+                  aria-label="Import URL"
+                  placeholder="https://example.com/otokei.json or https://youtube.com/watch?v=..."
+                  value={urlInput}
                   variant="secondary"
-                  onChange={(event) => setManifestUrl(event.target.value)}
+                  onChange={(event) => setUrlInput(event.target.value)}
                 />
                 <Input
-                  aria-label="Manifest source name"
+                  aria-label="Import source name"
                   placeholder="Optional source name"
-                  value={manifestName}
+                  value={urlName}
                   variant="secondary"
-                  onChange={(event) => setManifestName(event.target.value)}
+                  onChange={(event) => setUrlName(event.target.value)}
                 />
-                <Button variant="secondary" onPress={() => void submitManifestRoute()}>
+                <Button variant="secondary" onPress={() => void submitUrlImport()}>
                   <Link2 size={16} />
-                  Register manifest route
+                  Import URL
                 </Button>
               </div>
             </div>

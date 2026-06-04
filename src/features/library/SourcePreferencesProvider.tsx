@@ -71,6 +71,8 @@ const describeConnection = (source: Source) => {
       return "Remote filesystem or bucket source";
     case "device-relay":
       return "Authorized device relay";
+    case "youtube":
+      return "YouTube adapter source";
     default:
       return source.location;
   }
