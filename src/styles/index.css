@@ -393,6 +393,33 @@ input {
   align-content: start;
 }
 
+.import-surface {
+  border-top: 1px solid rgba(255, 248, 235, 0.08);
+  background: transparent;
+}
+
+.import-surface-header {
+  padding: 0 0 0.7rem;
+}
+
+.import-surface-body {
+  padding: 0;
+}
+
+.import-surface-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--theme-text-primary);
+}
+
+.import-surface-description {
+  margin: 0.28rem 0 0;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--theme-text-soft);
+}
+
 .import-pane-copy {
   display: grid;
   gap: 0.3rem;
@@ -409,9 +436,10 @@ input {
   display: grid;
   gap: 0.8rem;
   padding: 0.95rem 1rem;
-  border: 1px solid rgba(255, 248, 235, 0.08);
-  border-radius: 22px;
-  background: rgba(255, 248, 235, 0.04);
+  border: 1px solid var(--theme-colors-border);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 248, 235, 0.07), rgba(255, 248, 235, 0.03));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.02);
 }
 
 .import-pane-title {
@@ -437,9 +465,9 @@ input {
   display: inline-flex;
   align-items: center;
   gap: 0.55rem;
-  border: 1px solid var(--theme-controls-iconBorder);
+  border: 1px solid var(--theme-colors-border);
   border-radius: 999px;
-  background: var(--theme-surfaces-interactive);
+  background: linear-gradient(180deg, rgba(255, 248, 235, 0.1), rgba(255, 248, 235, 0.05));
   color: var(--theme-text-primary);
   padding: 0.55rem 0.85rem;
   white-space: nowrap;
@@ -466,7 +494,7 @@ input {
   width: 100%;
   border: 1px solid var(--theme-colors-border);
   border-radius: 14px;
-  background: rgba(255, 248, 235, 0.08);
+  background: rgba(255, 248, 235, 0.06);
   color: var(--theme-text-primary);
   padding: 0.7rem 0.8rem;
 }
@@ -485,10 +513,10 @@ input {
 
 .import-intake-item,
 .import-intake-empty {
-  border: 1px solid rgba(255, 248, 235, 0.08);
-  border-radius: 20px;
-  background: rgba(255, 248, 235, 0.04);
-  padding: 0.9rem 1rem;
+  border: 1px solid var(--theme-colors-border);
+  border-radius: 14px;
+  background: rgba(255, 248, 235, 0.03);
+  padding: 0.8rem 0.9rem;
 }
 
 .import-controls-compact .import-workbench-grid {
@@ -503,9 +531,9 @@ input {
 
 .import-controls-compact .import-pane-section {
   gap: 0.65rem;
-  padding: 0.75rem 0.9rem;
-  border-radius: 16px;
-  background: linear-gradient(180deg, rgba(255, 248, 235, 0.09), rgba(255, 248, 235, 0.04));
+  padding: 0.72rem 0.82rem;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255, 248, 235, 0.08), rgba(255, 248, 235, 0.03));
 }
 
 .import-controls-compact .import-pane-title {
@@ -514,8 +542,8 @@ input {
 
 .import-controls-compact .import-intake-item,
 .import-controls-compact .import-intake-empty {
-  border-radius: 16px;
-  padding: 0.7rem 0.85rem;
+  border-radius: 12px;
+  padding: 0.68rem 0.8rem;
 }
 
 .import-controls-compact .import-intake-list {

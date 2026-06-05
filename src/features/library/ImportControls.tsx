@@ -1,4 +1,4 @@
-import { Button, Card, Chip, Input } from "@heroui/react";
+import { Button, Chip, Input } from "@heroui/react";
 import { ChevronDown, FolderPlus, Link2, LoaderCircle, Music2, Server, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { analyzeUrlImportTarget } from "../../sources/url-intake";
@@ -168,16 +168,16 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
   };
 
   return (
-    <Card className={`glass-panel bg-white/0 ${compact ? "import-controls-compact" : ""}`}>
-      <Card.Header>
+    <section className={`import-surface ${compact ? "import-controls-compact" : ""}`}>
+      <div className="import-surface-header">
         <div className="import-controls-head w-full">
           <div>
-            <Card.Title>{compact ? "Source intake" : "Import workbench"}</Card.Title>
-            <Card.Description>
+            <h3 className="import-surface-title">{compact ? "Source intake" : "Import workbench"}</h3>
+            <p className="import-surface-description">
               {compact
                 ? "Add media or register sources without leaving cache management."
                 : "Intake stays route-first: files, folders, manifest URLs, and remote roots are registered cleanly before any heavier indexing or transfer behavior is introduced."}
-            </Card.Description>
+            </p>
           </div>
           {compact ? (
             <button className="import-collapse-trigger" onClick={() => setIntakeOpen((current) => !current)} type="button">
@@ -186,8 +186,8 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
             </button>
           ) : null}
         </div>
-      </Card.Header>
-      <Card.Content className="space-y-5">
+      </div>
+      <div className="import-surface-body space-y-5">
         {intakeOpen ? (
         <div className="import-workbench-grid">
           <section className="import-pane">
@@ -371,7 +371,7 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
           type="file"
           onChange={(event) => void onPickFiles(event.target.files, event.target)}
         />
-      </Card.Content>
-    </Card>
+      </div>
+    </section>
   );
 };
