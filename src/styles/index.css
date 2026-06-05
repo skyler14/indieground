@@ -903,12 +903,12 @@ input {
   display: grid;
   gap: 0.85rem;
   position: fixed;
-  left: 1rem;
-  right: 1rem;
+  left: 0;
+  right: 0;
   bottom: 0;
   z-index: 2;
-  padding-top: 0.5rem;
-  padding-bottom: max(env(safe-area-inset-bottom), 0.35rem);
+  padding-top: 0;
+  padding-bottom: max(env(safe-area-inset-bottom), 0);
   background: linear-gradient(180deg, rgba(20, 19, 18, 0) 0%, rgba(20, 19, 18, 0.82) 22%, rgba(20, 19, 18, 0.96) 100%);
   backdrop-filter: blur(8px);
 }
@@ -1717,9 +1717,14 @@ input {
     padding-bottom: calc(8rem + env(safe-area-inset-bottom));
   }
 
-  .shell-bottom {
-    left: calc(1rem + 260px + 1rem);
-    right: 1rem;
+  .player-dock {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    box-shadow: none;
+    padding-left: calc(260px + 2rem);
+    padding-right: 1rem;
   }
 }
 
@@ -1742,11 +1747,11 @@ input {
 }
 
 @media (min-width: 1280px) {
-  .shell-bottom {
-    right: calc(1rem + 320px + 1rem);
+  .player-dock {
+    padding-right: calc(320px + 2rem);
   }
 
-  .shell-bottom-downloads {
-    right: 1rem;
+  .shell-bottom-downloads .player-dock {
+    padding-right: 1rem;
   }
 }
