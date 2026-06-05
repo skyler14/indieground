@@ -1,7 +1,6 @@
 import { Button, Card, Chip, Input } from "@heroui/react";
-import { FolderPlus, Link2, LoaderCircle, Music2, Server, Upload } from "lucide-react";
+import { ChevronDown, FolderPlus, Link2, LoaderCircle, Music2, Server, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ImportRouteDraft } from "../../domain/models";
 import { analyzeUrlImportTarget } from "../../sources/url-intake";
 import { YOUTUBE_IMPORT_ENABLED } from "../../sources/youtube/feature";
 import { resolveYouTubeImport } from "../../sources/youtube/youtube-adapter";
@@ -12,11 +11,7 @@ type FileInputWithDirectory = HTMLInputElement & {
   directory?: boolean | string;
 };
 
-const statusTone: Record<ImportRouteDraft["status"], "accent" | "success" | "default"> = {
-  imported: "success",
-  registered: "accent",
-  staged: "default",
-};
+type IntakeMode = "local-files" | "local-folder" | "manifest-url" | "remote-root";
 
 const deriveDisplayName = (input: string) => {
   try {
@@ -31,7 +26,6 @@ const deriveDisplayName = (input: string) => {
 export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
   const {
     clearImportSummary,
-    importDrafts,
     importFiles,
     importedTracks,
     isImporting,
@@ -43,6 +37,8 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
     registerResolvedSourceTracks,
     updateRegisteredSource,
   } = useLocalLibrary();
+  const [intakeOpen, setIntakeOpen] = useState(!compact);
+  const [intakeMode, setIntakeMode] = useState<IntakeMode>("local-files");
   const [urlInput, setUrlInput] = useState("");
   const [urlName, setUrlName] = useState("");
   const [remoteUrl, setRemoteUrl] = useState("");
@@ -59,11 +55,26 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
     folderInputRef.current.directory = true;
   }, []);
 
-  const recentDrafts = useMemo(() => importDrafts.slice(0, 6), [importDrafts]);
   const editableSources = useMemo(
-    () => registeredSources.filter((source) => !source.id.startsWith("remote-legacy:")),
+    () =>
+      registeredSources
+        .filter((source) => !source.id.startsWith("remote-legacy:"))
+        .sort((left, right) => right.priority - left.priority),
     [registeredSources],
   );
+
+  const intakeSummary = useMemo(() => {
+    switch (intakeMode) {
+      case "local-folder":
+        return "Folder import";
+      case "manifest-url":
+        return "Manifest URL";
+      case "remote-root":
+        return "Library root";
+      default:
+        return "Local songs";
+    }
+  }, [intakeMode]);
 
   const onPickFiles = async (files: FileList | null, input: HTMLInputElement | null) => {
     if (!files?.length) {
@@ -139,105 +150,128 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
     setRemoteName("");
   };
 
+  const submitSelectedIntake = async () => {
+    switch (intakeMode) {
+      case "local-files":
+        fileInputRef.current?.click();
+        return;
+      case "local-folder":
+        folderInputRef.current?.click();
+        return;
+      case "manifest-url":
+        await submitUrlImport();
+        return;
+      case "remote-root":
+        await submitRemoteRoot();
+        return;
+    }
+  };
+
   return (
     <Card className={`glass-panel bg-white/0 ${compact ? "import-controls-compact" : ""}`}>
       <Card.Header>
-        <div className="w-full">
-          <Card.Title>{compact ? "Source intake" : "Import workbench"}</Card.Title>
-          <Card.Description>
-            {compact
-              ? "Add local media, manifests, or source URLs without leaving cache management."
-              : "Intake stays route-first: files, folders, manifest URLs, and remote roots are registered cleanly before any heavier indexing or transfer behavior is introduced."}
-          </Card.Description>
+        <div className="import-controls-head w-full">
+          <div>
+            <Card.Title>{compact ? "Source intake" : "Import workbench"}</Card.Title>
+            <Card.Description>
+              {compact
+                ? "Add media or register sources without leaving cache management."
+                : "Intake stays route-first: files, folders, manifest URLs, and remote roots are registered cleanly before any heavier indexing or transfer behavior is introduced."}
+            </Card.Description>
+          </div>
+          {compact ? (
+            <button className="import-collapse-trigger" onClick={() => setIntakeOpen((current) => !current)} type="button">
+              <span>{intakeSummary}</span>
+              <ChevronDown className={intakeOpen ? "rotate-180" : ""} size={16} />
+            </button>
+          ) : null}
         </div>
       </Card.Header>
       <Card.Content className="space-y-5">
+        {intakeOpen ? (
         <div className="import-workbench-grid">
           <section className="import-pane">
-            <div className="import-pane-section">
+            <div className="import-pane-section import-pane-section-compact">
               <div className="import-pane-copy">
-                <p className="import-pane-title">Local files and folders</p>
+                <p className="import-pane-title">New source or media</p>
                 <p className={`import-pane-body ${compact ? "import-pane-body-compact" : ""}`}>
-                  Copies selected audio into browser-managed storage and keeps the relative folder path when available.
+                  Local songs, folders, manifest URLs, and library roots all come through one intake path.
                 </p>
               </div>
-              <div className="flex flex-wrap gap-3">
-                <Button variant="secondary" onPress={() => fileInputRef.current?.click()}>
-                  <Upload size={16} />
-                  Add songs
-                </Button>
-                <Button variant="ghost" onPress={() => folderInputRef.current?.click()}>
-                  <FolderPlus size={16} />
-                  Add folder
-                </Button>
-                {isImporting ? (
-                  <Chip color="accent" variant="soft">
-                    <LoaderCircle className="animate-spin" size={12} />
-                    Importing
-                  </Chip>
+              <div className="import-compact-grid">
+                <label className="import-mode-field">
+                  <span className="import-mode-label">Type</span>
+                  <select className="import-mode-select" value={intakeMode} onChange={(event) => setIntakeMode(event.target.value as IntakeMode)}>
+                    <option value="local-files">Local songs</option>
+                    <option value="local-folder">Local folder</option>
+                    <option value="manifest-url">Manifest URL</option>
+                    <option value="remote-root">Library root</option>
+                  </select>
+                </label>
+
+                {intakeMode === "manifest-url" ? (
+                  <>
+                    <Input
+                      aria-label="Manifest URL"
+                      placeholder="https://example.com/otokei.json or https://youtube.com/watch?v=..."
+                      value={urlInput}
+                      variant="secondary"
+                      onChange={(event) => setUrlInput(event.target.value)}
+                    />
+                    <Input
+                      aria-label="Source group label"
+                      placeholder="Optional group label"
+                      value={urlName}
+                      variant="secondary"
+                      onChange={(event) => setUrlName(event.target.value)}
+                    />
+                  </>
                 ) : null}
-                <Chip color="success" variant="soft">
-                  <Music2 size={12} />
-                  {importedTracks.length} imported
-                </Chip>
-              </div>
-            </div>
 
-            <div className="import-pane-section">
-              <div className="import-pane-copy">
-                <p className="import-pane-title">URL import</p>
-                <p className={`import-pane-body ${compact ? "import-pane-body-compact" : ""}`}>
-                  Accepts manifest URLs like otokei.json and, when enabled, YouTube video or playlist URLs through the same intake router.
-                </p>
-              </div>
-              <div className="import-form-grid">
-                <Input
-                  aria-label="Import URL"
-                  placeholder="https://example.com/otokei.json or https://youtube.com/watch?v=..."
-                  value={urlInput}
-                  variant="secondary"
-                  onChange={(event) => setUrlInput(event.target.value)}
-                />
-                <Input
-                  aria-label="Import source name"
-                  placeholder="Optional source name"
-                  value={urlName}
-                  variant="secondary"
-                  onChange={(event) => setUrlName(event.target.value)}
-                />
-                <Button variant="secondary" onPress={() => void submitUrlImport()}>
-                  <Link2 size={16} />
-                  Import URL
-                </Button>
-              </div>
-            </div>
+                {intakeMode === "remote-root" ? (
+                  <>
+                    <Input
+                      aria-label="Remote library root"
+                      placeholder="https://storage.example.com/music/"
+                      value={remoteUrl}
+                      variant="secondary"
+                      onChange={(event) => setRemoteUrl(event.target.value)}
+                    />
+                    <Input
+                      aria-label="Source group label"
+                      placeholder="Optional group label"
+                      value={remoteName}
+                      variant="secondary"
+                      onChange={(event) => setRemoteName(event.target.value)}
+                    />
+                  </>
+                ) : null}
 
-            <div className="import-pane-section">
-              <div className="import-pane-copy">
-                <p className="import-pane-title">Remote library root</p>
-                <p className={`import-pane-body ${compact ? "import-pane-body-compact" : ""}`}>
-                  Registers a remote filesystem or bucket root so future indexers and caching hooks have a clean source target. YouTube URLs pasted here are auto-routed into URL import instead.
-                </p>
-              </div>
-              <div className="import-form-grid">
-                <Input
-                  aria-label="Remote library root"
-                  placeholder="https://storage.example.com/music/"
-                  value={remoteUrl}
-                  variant="secondary"
-                  onChange={(event) => setRemoteUrl(event.target.value)}
-                />
-                <Input
-                  aria-label="Remote source name"
-                  placeholder="Optional source name"
-                  value={remoteName}
-                  variant="secondary"
-                  onChange={(event) => setRemoteName(event.target.value)}
-                />
-                <Button variant="secondary" onPress={() => void submitRemoteRoot()}>
-                  <Server size={16} />
-                  Register remote root
-                </Button>
+                <div className="import-compact-actions">
+                  <Button variant="secondary" onPress={() => void submitSelectedIntake()}>
+                    {intakeMode === "local-files" ? <Upload size={16} /> : null}
+                    {intakeMode === "local-folder" ? <FolderPlus size={16} /> : null}
+                    {intakeMode === "manifest-url" ? <Link2 size={16} /> : null}
+                    {intakeMode === "remote-root" ? <Server size={16} /> : null}
+                    {intakeMode === "local-files"
+                      ? "Add songs"
+                      : intakeMode === "local-folder"
+                        ? "Add folder"
+                        : intakeMode === "manifest-url"
+                          ? "Import URL"
+                          : "Register root"}
+                  </Button>
+                  {isImporting ? (
+                    <Chip color="accent" variant="soft">
+                      <LoaderCircle className="animate-spin" size={12} />
+                      Importing
+                    </Chip>
+                  ) : null}
+                  <Chip color="success" variant="soft">
+                    <Music2 size={12} />
+                    {importedTracks.length} imported
+                  </Chip>
+                </div>
               </div>
             </div>
 
@@ -270,40 +304,16 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
 
           <aside className="import-intake-rail">
             <div className="import-pane-copy">
-              <p className="import-pane-title">Recent intake routes</p>
-              <p className="import-pane-body">Registered routes stay metadata-first until a future analyzer or crawler explicitly handles them.</p>
-            </div>
-            <div className="import-intake-list">
-              {recentDrafts.length ? (
-                recentDrafts.map((draft) => (
-                  <div key={draft.id} className="import-intake-item">
-                    <div className="flex min-w-0 items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">{draft.label}</p>
-                        <p className="truncate text-sm text-[var(--theme-colors-muted)]">{draft.target}</p>
-                      </div>
-                      <Chip color={statusTone[draft.status]} size="sm" variant="soft">
-                        {draft.status}
-                      </Chip>
-                    </div>
-                    <p className="mt-2 text-sm text-[var(--theme-colors-muted)]">{draft.description}</p>
-                  </div>
-                ))
-              ) : (
-                <div className="import-intake-empty">No intake routes yet.</div>
-              )}
-            </div>
-            <div className="import-pane-copy">
-              <p className="import-pane-title">Registered source groups</p>
-              <p className="import-pane-body">Rename a source to regroup it. Matching labels collapse into the same source category.</p>
+              <p className="import-pane-title">Recently changed source groups</p>
+              <p className="import-pane-body">Rename a group to merge it with another source category. YouTube defaults to a shared YouTube group unless labeled otherwise.</p>
             </div>
             <div className="import-intake-list">
               {editableSources.length ? (
                 editableSources.map((source) => (
                   <div key={source.id} className="import-intake-item">
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="truncate font-medium">{source.name}</p>
+                        <p className="truncate font-medium">{source.groupLabel || source.name}</p>
                         <p className="truncate text-sm text-[var(--theme-colors-muted)]">{source.location}</p>
                       </div>
                       <Chip color="accent" size="sm" variant="soft">
@@ -315,7 +325,7 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
                         size="sm"
                         variant="ghost"
                         onPress={() => {
-                          const nextName = window.prompt("Rename source group", source.name)?.trim();
+                          const nextName = window.prompt("Rename source group", source.groupLabel || source.name)?.trim();
                           if (nextName) {
                             void updateRegisteredSource({ sourceId: source.id, name: nextName });
                           }
@@ -338,11 +348,12 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
                   </div>
                 ))
               ) : (
-                <div className="import-intake-empty">No registered remote or video sources yet.</div>
+                <div className="import-intake-empty">No recently changed remote or video source groups yet.</div>
               )}
             </div>
           </aside>
         </div>
+        ) : null}
 
         <input
           ref={fileInputRef}

@@ -423,6 +423,7 @@ export const localLibraryStore = {
     const sourceId = buildRegisteredSourceId(input.connectionMode, input.name);
     const nextSource: RegisteredRemoteSource = {
       id: sourceId,
+      groupLabel: input.name,
       name: input.name,
       kind: input.kind,
       connectionMode: input.connectionMode,
@@ -506,18 +507,17 @@ export const localLibraryStore = {
       throw new Error(`Registered source not found: ${input.sourceId}`);
     }
 
-    const nextSourceId = buildRegisteredSourceId(source.connectionMode, input.name);
-    const nextSources = existingSources
-      .filter((entry) => entry.id !== input.sourceId && entry.id !== nextSourceId)
-      .concat({
-        ...source,
-        id: nextSourceId,
-        name: input.name,
-      });
-
-    const nextTracks = loadRegisteredTracks().map((track) =>
-      track.sourceId === input.sourceId ? { ...track, sourceId: nextSourceId } : track,
+    const nextSources = existingSources.map((entry) =>
+      entry.id === input.sourceId
+        ? {
+            ...entry,
+            groupLabel: input.name,
+            name: input.name,
+          }
+        : entry,
     );
+
+    const nextTracks = loadRegisteredTracks();
 
     saveRegisteredSources(nextSources);
     saveRegisteredTracks(nextTracks);

@@ -47,13 +47,18 @@ const getRelativeSegments = (entry: UnifiedTrack) => {
   return parts.length <= 1 ? [] : parts.slice(1, -1);
 };
 
-const buildSourceGroups = (items: UnifiedTrack[], sourceMap: ReadonlyMap<string, { name: string; kind: string }>) => {
+const buildSourceGroups = (
+  items: UnifiedTrack[],
+  sourceMap: ReadonlyMap<string, { groupLabel?: string; kind: string; name: string }>,
+) => {
   const grouped = new Map<string, { label: string; tracks: UnifiedTrack[]; sourceId: string; kinds: Set<string> }>();
 
   for (const item of items) {
     const sourceRecord = sourceMap.get(item.track.sourceId);
     const sourceLabel =
-      sourceRecord?.name || (item.track.localOnly ? getSourceLabel(item) : item.track.artist || item.track.sourceId || "Imported");
+      sourceRecord?.groupLabel ||
+      sourceRecord?.name ||
+      (item.track.localOnly ? getSourceLabel(item) : item.track.artist || item.track.sourceId || "Imported");
     const key = sourceLabel;
     const existing =
       grouped.get(key) ?? { label: sourceLabel, tracks: [], sourceId: item.track.sourceId, kinds: new Set<string>() };
@@ -237,7 +242,7 @@ export const HierarchyTrackTable = ({
   onSelectionChange,
   onOpenPolicyMenu,
 }: HierarchyTrackTableProps) => {
-  const { registeredSources, removeRegisteredSource, updateRegisteredSource } = useLocalLibrary();
+  const { registeredSources, removeRegisteredSource, sources, updateRegisteredSource } = useLocalLibrary();
   const { pinnedTrackIds, playTrack, queue, setPinnedTracks, togglePinned } = usePlayback();
   const {
     getEffectivePolicyForSource,
@@ -247,8 +252,8 @@ export const HierarchyTrackTable = ({
     applyPolicyToTracks,
   } = useSourcePreferences();
   const sourceMap = useMemo(
-    () => new Map(registeredSources.concat([]).map((source) => [source.id, { kind: source.kind, name: source.name }])),
-    [registeredSources],
+    () => new Map(sources.map((source) => [source.id, { groupLabel: source.groupLabel, kind: source.kind, name: source.name }])),
+    [sources],
   );
   const sourceKeys = useMemo(() => buildSourceGroups(items, sourceMap).map((source) => source.key), [items, sourceMap]);
   const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set(sourceKeys));

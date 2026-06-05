@@ -62,6 +62,7 @@ const pickBestThumbnail = (thumbnails: Array<{ height?: number; url?: string; wi
 const makeYoutubeSource = (intent: YouTubeIntent, name?: string): Source => ({
   connectionMode: "youtube",
   id: `youtube:${slugify(name?.trim() || "YouTube")}`,
+  groupLabel: name?.trim() || "YouTube",
   kind: "external-video",
   location: intent.normalizedUrl,
   name: name?.trim() || "YouTube",

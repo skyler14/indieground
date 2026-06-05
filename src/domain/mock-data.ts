@@ -24,6 +24,7 @@ export const sources: Source[] = [
   {
     id: "cache",
     name: "This Device Cache",
+    groupLabel: "Example",
     kind: "local-cache",
     connectionMode: "browser-copy",
     location: "PWA storage",
@@ -33,6 +34,7 @@ export const sources: Source[] = [
   {
     id: "laptop",
     name: "Bedroom MacBook",
+    groupLabel: "Example",
     kind: "authorized-device",
     connectionMode: "device-relay",
     location: "LAN relay",
@@ -42,6 +44,7 @@ export const sources: Source[] = [
   {
     id: "hetzner",
     name: "Skyler Archive",
+    groupLabel: "Example",
     kind: "user-remote",
     connectionMode: "remote-filesystem",
     location: "Hetzner object store",
@@ -51,6 +54,7 @@ export const sources: Source[] = [
   {
     id: "public",
     name: "Public Rail",
+    groupLabel: "Example",
     kind: "public-manifest",
     connectionMode: "remote-manifest",
     location: "rail.indieground.local",

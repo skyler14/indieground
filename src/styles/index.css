@@ -398,6 +398,13 @@ input {
   gap: 0.3rem;
 }
 
+.import-controls-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
 .import-pane-section {
   display: grid;
   gap: 0.8rem;
@@ -426,6 +433,51 @@ input {
   gap: 0.8rem;
 }
 
+.import-collapse-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  border: 1px solid var(--theme-controls-iconBorder);
+  border-radius: 999px;
+  background: var(--theme-surfaces-interactive);
+  color: var(--theme-text-primary);
+  padding: 0.55rem 0.85rem;
+  white-space: nowrap;
+}
+
+.import-compact-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.import-mode-field {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.import-mode-label {
+  font-size: 0.76rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--theme-text-soft);
+}
+
+.import-mode-select {
+  width: 100%;
+  border: 1px solid var(--theme-colors-border);
+  border-radius: 14px;
+  background: rgba(255, 248, 235, 0.08);
+  color: var(--theme-text-primary);
+  padding: 0.7rem 0.8rem;
+}
+
+.import-compact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
 .import-intake-list {
   display: grid;
   gap: 0.75rem;
@@ -440,7 +492,7 @@ input {
 }
 
 .import-controls-compact .import-workbench-grid {
-  grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.9fr);
   gap: 0.85rem;
 }
 
@@ -453,6 +505,7 @@ input {
   gap: 0.65rem;
   padding: 0.75rem 0.9rem;
   border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 248, 235, 0.09), rgba(255, 248, 235, 0.04));
 }
 
 .import-controls-compact .import-pane-title {
@@ -463,6 +516,12 @@ input {
 .import-controls-compact .import-intake-empty {
   border-radius: 16px;
   padding: 0.7rem 0.85rem;
+}
+
+.import-controls-compact .import-intake-list {
+  max-height: 19rem;
+  overflow: auto;
+  padding-right: 0.2rem;
 }
 
 .import-intake-empty {
