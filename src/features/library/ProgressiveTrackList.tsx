@@ -1,8 +1,21 @@
 import { Button, Chip } from "@heroui/react";
-import { Check, ChevronDown, ChevronUp, CloudDownload, Settings2 } from "lucide-react";
+import {
+  Archive,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  CloudDownload,
+  ListMusic,
+  ListPlus,
+  MoreHorizontal,
+  Play,
+  Settings2,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { sourceKindLabel } from "../../domain/library";
-import type { UnifiedTrack } from "../../domain/models";
+import type { Track, UnifiedTrack } from "../../domain/models";
 import { usePlayback } from "../playback/PlaybackProvider";
 import { useLocalLibrary } from "./LocalLibraryProvider";
 import { METADATA_PREFETCH_VERSION } from "./remote-metadata-prefetch";
@@ -192,18 +205,46 @@ const METADATA_SCROLL_IDLE_MS = 240;
 const MAX_METADATA_PREFETCH_CONCURRENCY = 2;
 const METADATA_PREFETCH_INTERVAL_MS = 200;
 
-export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
-  const { currentTrack, pinnedTrackIds, playTrack, queue, togglePinned } = usePlayback();
-  const { prefetchTrackMetadata } = useLocalLibrary();
+interface ProgressiveTrackListProps {
+  items: UnifiedTrack[];
+  playlistId?: string;
+}
+
+export const ProgressiveTrackList = ({ items, playlistId }: ProgressiveTrackListProps) => {
+  const {
+    addToQueue,
+    currentTrack,
+    explicitQueueTrackIds,
+    pinnedTrackIds,
+    playNext,
+    playTrack,
+    queue,
+    queueIndex,
+    setPinnedTracks,
+    togglePinned,
+  } = usePlayback();
+  const {
+    addTracksToPlaylist,
+    archivedTrackIds,
+    createPlaylist,
+    playlists,
+    prefetchTrackMetadata,
+    removeTracksFromPlaylist,
+    setTracksArchived,
+  } = useLocalLibrary();
   const [scrollTop, setScrollTop] = useState(0);
+  const [selectedTrackIds, setSelectedTrackIds] = useState<string[]>([]);
   const [visibleColumnIds, setVisibleColumnIds] = useState<ColumnId[]>(loadVisibleColumns);
   const [sort, setSort] = useState<{ column: ColumnId; direction: "asc" | "desc" }>({
     column: "title",
     direction: "asc",
   });
   const [columnMenu, setColumnMenu] = useState<{ x: number; y: number } | null>(null);
+  const [trackMenu, setTrackMenu] = useState<{ x: number; y: number; trackIds: string[] } | null>(null);
   const columnMenuRef = useRef<HTMLDivElement | null>(null);
+  const trackMenuRef = useRef<HTMLDivElement | null>(null);
   const trackTableScrollRef = useRef<HTMLDivElement | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
   const metadataQueueRef = useRef<string[]>([]);
   const metadataAttemptedIdsRef = useRef(new Set<string>());
   const activeMetadataIdsRef = useRef(new Set<string>());
@@ -237,6 +278,21 @@ export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
     });
   }, [items, sort]);
   const queueItems = useMemo(() => sortedItems.map((entry) => entry.track), [sortedItems]);
+  const selectedTrackIdSet = useMemo(() => new Set(selectedTrackIds), [selectedTrackIds]);
+  const archivedTrackIdSet = useMemo(() => new Set(archivedTrackIds), [archivedTrackIds]);
+  const trackById = useMemo(() => new Map(sortedItems.map((entry) => [entry.track.id, entry.track])), [sortedItems]);
+  const queuedTrackPosition = useMemo(() => {
+    const explicitIds = new Set(explicitQueueTrackIds);
+    const positions = new Map<string, number>();
+
+    queue.forEach((track, index) => {
+      if (index > queueIndex && explicitIds.has(track.id)) {
+        positions.set(track.id, index - queueIndex);
+      }
+    });
+
+    return positions;
+  }, [explicitQueueTrackIds, queue, queueIndex]);
   const gridTemplateColumns = `${visibleColumns.map((column) => column.width).join(" ")} 52px`;
   const minimumTableWidth =
     visibleColumns.reduce((sum, column) => {
@@ -349,6 +405,9 @@ export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
       if (metadataRateTimerRef.current !== null) {
         window.clearTimeout(metadataRateTimerRef.current);
       }
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+      }
     },
     [],
   );
@@ -381,6 +440,34 @@ export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
     };
   }, [columnMenu]);
 
+  useEffect(() => {
+    if (!trackMenu) {
+      return;
+    }
+
+    const close = (event: MouseEvent) => {
+      if (!trackMenuRef.current?.contains(event.target as Node)) {
+        setTrackMenu(null);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setTrackMenu(null);
+      }
+    };
+
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [trackMenu]);
+
+  useEffect(() => {
+    setSelectedTrackIds((current) => current.filter((trackId) => trackById.has(trackId)));
+  }, [trackById]);
+
   const toggleColumn = (columnId: ColumnId) => {
     setVisibleColumnIds((current) => {
       if (current.includes(columnId)) {
@@ -400,11 +487,68 @@ export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
     );
   };
 
+  const tracksForIds = (trackIds: string[]) =>
+    trackIds.map((trackId) => trackById.get(trackId)).filter((track): track is Track => Boolean(track));
+
+  const applySelectionGroup = (entry: UnifiedTrack, key: "artist" | "album" | "albumArtist") => {
+    const value =
+      key === "albumArtist"
+        ? entry.track.albumArtist || entry.track.artist
+        : entry.track[key];
+
+    if (!value) {
+      return;
+    }
+
+    setSelectedTrackIds(
+      sortedItems
+        .filter((candidate) => {
+          const candidateValue =
+            key === "albumArtist"
+              ? candidate.track.albumArtist || candidate.track.artist
+              : candidate.track[key];
+          return candidateValue === value;
+        })
+        .map((candidate) => candidate.track.id),
+    );
+    setTrackMenu(null);
+  };
+
+  const openTrackMenu = (entry: UnifiedTrack, x: number, y: number) => {
+    const trackIds = selectedTrackIdSet.has(entry.track.id) ? selectedTrackIds : [entry.track.id];
+    setSelectedTrackIds(trackIds);
+    setColumnMenu(null);
+    setTrackMenu({ x, y, trackIds });
+  };
+
+  const createPlaylistFromSelection = (trackIds: string[]) => {
+    const title = window.prompt("New playlist name")?.trim();
+
+    if (!title) {
+      return;
+    }
+
+    createPlaylist({ title, trackIds });
+    setTrackMenu(null);
+  };
+
   const renderCell = (column: ColumnDefinition, entry: UnifiedTrack) => {
     if (column.id === "title") {
+      const isCurrent = currentTrack.id === entry.track.id || (currentTrack.contentHash && currentTrack.contentHash === entry.track.contentHash);
+      const queuePosition = queuedTrackPosition.get(entry.track.id);
+
       return (
         <div className="track-table-name">
-          <img alt="" className="track-table-artwork" src={entry.track.artworkThumbUrl || entry.track.artworkUrl} />
+          <span className="track-table-artwork-wrap">
+            <img alt="" className="track-table-artwork" src={entry.track.artworkThumbUrl || entry.track.artworkUrl} />
+            {isCurrent ? (
+              <span className="track-table-play-overlay">
+                <Play size={14} fill="currentColor" />
+              </span>
+            ) : queuePosition ? (
+              <span className="track-table-queue-badge">{queuePosition}</span>
+            ) : null}
+          </span>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">{entry.track.title}</p>
             {entry.track.relativePath ? <p className="truncate text-xs text-[var(--theme-colors-muted)]">{entry.track.relativePath}</p> : null}
@@ -478,15 +622,57 @@ export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
         </div>
         <div className="track-table-body">
         {windowState.topSpacer ? <div style={{ height: windowState.topSpacer }} /> : null}
-        {windowState.visibleItems.map((entry) => (
+        {windowState.visibleItems.map((entry) => {
+          const isCurrent = currentTrack.id === entry.track.id || (currentTrack.contentHash && currentTrack.contentHash === entry.track.contentHash);
+          const selected = selectedTrackIdSet.has(entry.track.id);
+
+          return (
           <div
             key={entry.canonicalId}
-            className={`track-table-row track-row-progressive ${currentTrack.contentHash === entry.track.contentHash ? "track-table-row-active" : ""}`}
-            onClick={() => playTrack(entry.track, queueItems.length ? queueItems : queue)}
+            className={`track-table-row track-row-progressive ${isCurrent ? "track-table-row-active" : ""} ${selected ? "track-table-row-selected" : ""}`}
+            onClick={(event) => {
+              if (event.shiftKey) {
+                setSelectedTrackIds((current) => [...new Set([...current, entry.track.id])]);
+                return;
+              }
+
+              setSelectedTrackIds([entry.track.id]);
+            }}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              openTrackMenu(entry, event.clientX, event.clientY);
+            }}
+            onDoubleClick={() => playTrack(entry.track, queueItems.length ? queueItems : queue)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
+              if (event.key === "Enter" && event.shiftKey) {
+                event.preventDefault();
+                const targetTracks = selectedTrackIdSet.has(entry.track.id) ? tracksForIds(selectedTrackIds) : [entry.track];
+                playNext(targetTracks);
+                return;
+              }
+
+              if (event.key === "Enter") {
                 event.preventDefault();
                 playTrack(entry.track, queueItems.length ? queueItems : queue);
+              }
+            }}
+            onPointerDown={(event) => {
+              if (event.pointerType === "mouse") {
+                return;
+              }
+
+              if (longPressTimerRef.current !== null) {
+                window.clearTimeout(longPressTimerRef.current);
+              }
+
+              longPressTimerRef.current = window.setTimeout(() => {
+                openTrackMenu(entry, event.clientX, event.clientY);
+              }, 520);
+            }}
+            onPointerUp={() => {
+              if (longPressTimerRef.current !== null) {
+                window.clearTimeout(longPressTimerRef.current);
+                longPressTimerRef.current = null;
               }
             }}
             role="button"
@@ -497,7 +683,7 @@ export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
                 {renderCell(column, entry)}
               </div>
             ))}
-            <div className="track-table-actions">
+            <div className="track-table-actions" onClick={(event) => event.stopPropagation()}>
               <Button
                 aria-label={pinnedTrackIds.includes(entry.track.id) ? "Remove download" : "Download track"}
                 isIconOnly
@@ -507,9 +693,22 @@ export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
               >
                 <CloudDownload size={16} />
               </Button>
+              <Button
+                aria-label="Track actions"
+                isIconOnly
+                size="sm"
+                variant="ghost"
+                onClick={(event) => {
+                  const bounds = event.currentTarget.getBoundingClientRect();
+                  openTrackMenu(entry, bounds.left, bounds.bottom + 6);
+                }}
+              >
+                <MoreHorizontal size={16} />
+              </Button>
             </div>
           </div>
-        ))}
+          );
+        })}
         {windowState.bottomSpacer ? <div style={{ height: windowState.bottomSpacer }} /> : null}
         </div>
       </div>
@@ -541,6 +740,126 @@ export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
               </button>
             );
           })}
+        </div>
+      ) : null}
+
+      {trackMenu ? (
+        <div
+          ref={trackMenuRef}
+          className="track-row-context-menu"
+          role="menu"
+          style={{
+            left: Math.min(trackMenu.x, window.innerWidth - 280),
+            top: Math.min(trackMenu.y, window.innerHeight - 480),
+          }}
+        >
+          {(() => {
+            const targetTracks = tracksForIds(trackMenu.trackIds);
+            const firstTrack = targetTracks[0];
+            const allPinned = targetTracks.every((track) => pinnedTrackIds.includes(track.id));
+            const anyArchived = targetTracks.some((track) => archivedTrackIdSet.has(track.id));
+
+            if (!firstTrack) {
+              return null;
+            }
+
+            return (
+              <>
+                <button
+                  className="track-row-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setPinnedTracks(trackMenu.trackIds, !allPinned);
+                    setTrackMenu(null);
+                  }}
+                >
+                  <CloudDownload size={15} />
+                  {allPinned ? "Stop storing locally" : "Cache locally"}
+                </button>
+                <div className="track-row-menu-item track-row-menu-parent">
+                  <span>
+                    <ListMusic size={15} />
+                    Playlist
+                  </span>
+                  <ChevronRight size={14} />
+                  <div className="track-row-submenu">
+                    {playlists.map((playlist) => (
+                      <button
+                        key={playlist.id}
+                        className="track-row-menu-item"
+                        type="button"
+                        onClick={() => {
+                          addTracksToPlaylist(playlist.id, trackMenu.trackIds);
+                          setTrackMenu(null);
+                        }}
+                      >
+                        {playlist.title}
+                      </button>
+                    ))}
+                    <button className="track-row-menu-item" type="button" onClick={() => createPlaylistFromSelection(trackMenu.trackIds)}>
+                      New playlist...
+                    </button>
+                  </div>
+                </div>
+                {playlistId ? (
+                  <button
+                    className="track-row-menu-item"
+                    type="button"
+                    onClick={() => {
+                      removeTracksFromPlaylist(playlistId, trackMenu.trackIds);
+                      setTrackMenu(null);
+                    }}
+                  >
+                    <Trash2 size={15} />
+                    Remove from playlist
+                  </button>
+                ) : null}
+                <button
+                  className="track-row-menu-item"
+                  type="button"
+                  onClick={() => {
+                    playNext(targetTracks);
+                    setTrackMenu(null);
+                  }}
+                >
+                  <ListPlus size={15} />
+                  Play next
+                </button>
+                <button
+                  className="track-row-menu-item"
+                  type="button"
+                  onClick={() => {
+                    addToQueue(targetTracks);
+                    setTrackMenu(null);
+                  }}
+                >
+                  <ListPlus size={15} />
+                  Add to queue
+                </button>
+                <button
+                  className="track-row-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setTracksArchived(trackMenu.trackIds, !anyArchived);
+                    setTrackMenu(null);
+                  }}
+                >
+                  <Archive size={15} />
+                  {anyArchived ? "Unarchive" : "Archive"}
+                </button>
+                <div className="track-row-menu-separator" />
+                <button className="track-row-menu-item" type="button" onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "artist")}>
+                  Select all by artist
+                </button>
+                <button className="track-row-menu-item" type="button" onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "album")}>
+                  Select all by album
+                </button>
+                <button className="track-row-menu-item" type="button" onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "albumArtist")}>
+                  Select all by album artist
+                </button>
+              </>
+            );
+          })()}
         </div>
       ) : null}
     </div>

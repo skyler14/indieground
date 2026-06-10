@@ -134,6 +134,8 @@ export interface Playlist {
   trackIds: string[];
   sourceId: string;
   publicRail?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface QueueItem {

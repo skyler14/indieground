@@ -5,6 +5,7 @@ import {
   Download,
   Home,
   Library,
+  ListMusic,
   Radio,
   Search,
   Settings,
@@ -23,6 +24,7 @@ import { useLibrarySearchUi } from "../library/LibrarySearchUiProvider";
 const navItems = [
   { to: "/", label: "Home", icon: Home },
   { to: "/library", label: "Library", icon: Library },
+  { to: "/playlists", label: "Playlists", icon: ListMusic },
   { to: "/downloads", label: "Cache", icon: Download },
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;

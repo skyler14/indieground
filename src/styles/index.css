@@ -453,6 +453,15 @@ input {
   background: rgba(242, 192, 99, 0.09);
 }
 
+.track-table-row-selected {
+  background: rgba(255, 248, 235, 0.075);
+  box-shadow: inset 2px 0 0 var(--theme-colors-accent);
+}
+
+.track-table-row-active.track-table-row-selected {
+  background: rgba(242, 192, 99, 0.14);
+}
+
 .track-row-progressive {
   content-visibility: auto;
   min-height: 58px;
@@ -478,6 +487,35 @@ input {
   flex: 0 0 auto;
 }
 
+.track-table-artwork-wrap {
+  position: relative;
+  display: inline-grid;
+  width: 2.4rem;
+  height: 2.4rem;
+  flex: 0 0 auto;
+}
+
+.track-table-artwork-wrap .track-table-artwork {
+  grid-area: 1 / 1;
+}
+
+.track-table-play-overlay,
+.track-table-queue-badge {
+  grid-area: 1 / 1;
+  place-self: center;
+  display: grid;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 248, 235, 0.32);
+  background: rgba(20, 18, 15, 0.78);
+  color: var(--theme-colors-accent);
+  font-size: 0.72rem;
+  font-weight: 800;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.34);
+}
+
 .track-table-cell {
   min-width: 0;
   font-size: 0.92rem;
@@ -500,6 +538,187 @@ input {
 .track-table-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+.track-row-context-menu {
+  position: fixed;
+  z-index: 90;
+  display: grid;
+  width: 260px;
+  border: 1px solid var(--theme-colors-border);
+  border-radius: 8px;
+  background: rgba(35, 28, 21, 0.98);
+  box-shadow: 0 18px 54px rgba(0, 0, 0, 0.38);
+  padding: 0.45rem;
+}
+
+.track-row-menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.55rem;
+  min-height: 2.15rem;
+  border-radius: 6px;
+  padding: 0.48rem 0.55rem;
+  color: var(--theme-colors-foreground);
+  font-size: 0.88rem;
+  text-align: left;
+}
+
+.track-row-menu-item:hover {
+  background: rgba(255, 248, 235, 0.08);
+}
+
+.track-row-menu-parent {
+  justify-content: space-between;
+}
+
+.track-row-menu-parent > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.track-row-submenu {
+  position: absolute;
+  top: -0.45rem;
+  left: calc(100% + 0.35rem);
+  display: none;
+  width: 230px;
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--theme-colors-border);
+  border-radius: 8px;
+  background: rgba(35, 28, 21, 0.99);
+  box-shadow: 0 18px 54px rgba(0, 0, 0, 0.38);
+  padding: 0.45rem;
+}
+
+.track-row-menu-parent:hover .track-row-submenu,
+.track-row-menu-parent:focus-within .track-row-submenu {
+  display: grid;
+}
+
+.track-row-menu-separator {
+  height: 1px;
+  margin: 0.35rem 0;
+  background: rgba(255, 248, 235, 0.1);
+}
+
+.playlist-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.playlist-sidebar {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.65rem;
+}
+
+.playlist-card {
+  display: grid;
+  grid-template-columns: 2.8rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.72rem;
+  border-radius: 8px;
+  padding: 0.55rem;
+  text-align: left;
+  color: var(--theme-colors-foreground);
+}
+
+.playlist-card:hover,
+.playlist-card-active {
+  background: rgba(255, 248, 235, 0.08);
+}
+
+.playlist-card-active {
+  box-shadow: inset 2px 0 0 var(--theme-colors-accent);
+}
+
+.playlist-card-art {
+  width: 2.8rem;
+  height: 2.8rem;
+  border-radius: 8px;
+  object-fit: cover;
+  background: rgba(255, 248, 235, 0.08);
+}
+
+.playlist-card strong,
+.playlist-card small {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playlist-card small {
+  margin-top: 0.12rem;
+  color: var(--theme-text-soft);
+}
+
+.playlist-main {
+  display: grid;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.playlist-title-row {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.playlist-title-row h2 {
+  font-size: clamp(1.4rem, 3vw, 2.2rem);
+  font-weight: 800;
+}
+
+.playlist-title-row span {
+  color: var(--theme-text-soft);
+}
+
+.archive-section {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.4rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255, 248, 235, 0.1);
+}
+
+.archive-section h3 {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+@media (max-width: 860px) {
+  .playlist-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .playlist-sidebar {
+    display: flex;
+    overflow-x: auto;
+  }
+
+  .playlist-card {
+    min-width: 210px;
+  }
+
+  .track-row-submenu {
+    position: static;
+    display: grid;
+    width: 100%;
+    max-height: 220px;
+    margin-top: 0.35rem;
+    box-shadow: none;
+  }
 }
 
 .import-workbench-grid {

@@ -25,6 +25,7 @@ interface PlaybackContextValue {
   currentTrack: Track;
   queue: Track[];
   queueIndex: number;
+  explicitQueueTrackIds: string[];
   isPlaying: boolean;
   progressMs: number;
   durationMs: number;
@@ -39,6 +40,8 @@ interface PlaybackContextValue {
   volume: number;
   isMuted: boolean;
   playTrack: (track: Track, queue?: Track[]) => void;
+  playNext: (tracks: Track[]) => void;
+  addToQueue: (tracks: Track[]) => void;
   togglePlay: () => void;
   nextTrack: () => void;
   previousTrack: () => void;
@@ -111,6 +114,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
       .filter((track): track is Track => Boolean(track)),
   );
   const [queueIndex, setQueueIndex] = useState(0);
+  const [explicitQueueTrackIds, setExplicitQueueTrackIds] = useState<string[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [progressMs, setProgressMs] = useState(0);
   const [mediaDurationMs, setMediaDurationMs] = useState(0);
@@ -196,6 +200,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
         const parsed = JSON.parse(storedState) as Partial<{
           queueIds: string[];
           queueIndex: number;
+          explicitQueueIds: string[];
           progressMs: number;
           repeatMode: RepeatMode;
           shuffleEnabled: boolean;
@@ -249,6 +254,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
         const parsed = JSON.parse(storedState) as Partial<{
           queueIds: string[];
           queueIndex: number;
+          explicitQueueIds: string[];
         }>;
 
         if (parsed.queueIds?.length) {
@@ -259,6 +265,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
           if (restoredQueue.length) {
             setQueue(restoredQueue);
             setQueueIndex(clamp(parsed.queueIndex ?? 0, 0, restoredQueue.length - 1));
+            setExplicitQueueTrackIds(parsed.explicitQueueIds ?? []);
             hasRestoredStateRef.current = true;
             return;
           }
@@ -586,6 +593,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
     const payload = JSON.stringify({
       queueIds: queue.map((track) => track.id),
       queueIndex,
+      explicitQueueIds: explicitQueueTrackIds,
       progressMs,
       repeatMode,
       shuffleEnabled,
@@ -597,7 +605,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
     });
 
     window.localStorage.setItem(STORAGE_KEY, payload);
-  }, [backdropMode, cacheBudgetMb, isMuted, pinnedTrackIds, progressMs, queue, queueIndex, repeatMode, shuffleEnabled, volume]);
+  }, [backdropMode, cacheBudgetMb, explicitQueueTrackIds, isMuted, pinnedTrackIds, progressMs, queue, queueIndex, repeatMode, shuffleEnabled, volume]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -630,9 +638,52 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
 
     setQueue(targetQueue);
     setQueueIndex(Math.max(nextIndex, 0));
+    setExplicitQueueTrackIds([]);
     setProgressMs(0);
     syncInfiniteLoopPlanner(0);
     setIsPlaying(true);
+  };
+
+  const uniqueTracks = (tracksToQueue: Track[]) =>
+    tracksToQueue.filter((track, index, list) => list.findIndex((candidate) => candidate.id === track.id) === index);
+
+  const markExplicitQueueTracks = (tracksToQueue: Track[]) => {
+    setExplicitQueueTrackIds((current) => [...new Set([...current, ...tracksToQueue.map((track) => track.id)])]);
+  };
+
+  const playNext = (tracksToQueue: Track[]) => {
+    const nextTracks = uniqueTracks(tracksToQueue);
+
+    if (!nextTracks.length) {
+      return;
+    }
+
+    setQueue((currentQueue) => {
+      const insertIds = new Set(nextTracks.map((track) => track.id));
+      const withoutInserted = currentQueue.filter((track) => !insertIds.has(track.id));
+      const currentIndex = Math.max(0, withoutInserted.findIndex((track) => track.id === currentTrack.id));
+      setQueueIndex(currentIndex);
+      return [
+        ...withoutInserted.slice(0, currentIndex + 1),
+        ...nextTracks,
+        ...withoutInserted.slice(currentIndex + 1),
+      ];
+    });
+    markExplicitQueueTracks(nextTracks);
+  };
+
+  const addToQueue = (tracksToQueue: Track[]) => {
+    const nextTracks = uniqueTracks(tracksToQueue);
+
+    if (!nextTracks.length) {
+      return;
+    }
+
+    setQueue((currentQueue) => {
+      const existingIds = new Set(currentQueue.map((track) => track.id));
+      return [...currentQueue, ...nextTracks.filter((track) => !existingIds.has(track.id))];
+    });
+    markExplicitQueueTracks(nextTracks);
   };
 
   const nextTrack = () => {
@@ -729,6 +780,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
       currentTrack,
       queue,
       queueIndex,
+      explicitQueueTrackIds,
       isPlaying,
       progressMs,
       durationMs,
@@ -743,6 +795,8 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
       volume,
       isMuted,
       playTrack,
+      playNext,
+      addToQueue,
       togglePlay: () => setIsPlaying((value) => !value),
       nextTrack,
       previousTrack,
@@ -812,6 +866,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
       cacheBudgetMb,
       currentTrack,
       durationMs,
+      explicitQueueTrackIds,
       infiniteLoopAvailability,
       isMuted,
       isPlaying,

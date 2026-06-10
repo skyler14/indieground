@@ -1,7 +1,7 @@
 import { createRootRouteWithContext, createRoute, createRouter } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 import { AppShell } from "../features/layout/AppShell";
-import { DownloadsPage, HomePage, LibraryPage, SearchPage, SettingsPage } from "./screens";
+import { DownloadsPage, HomePage, LibraryPage, PlaylistsPage, SearchPage, SettingsPage } from "./screens";
 
 interface RouterContext {
   queryClient: QueryClient;
@@ -41,6 +41,15 @@ const downloadsRoute = createRoute({
   component: DownloadsPage,
 });
 
+const playlistsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/playlists",
+  validateSearch: (search: Record<string, unknown>) => ({
+    id: typeof search.id === "string" ? search.id : "",
+  }),
+  component: PlaylistsPage,
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
@@ -52,6 +61,7 @@ const routeTree = rootRoute.addChildren([
   libraryRoute,
   searchRoute,
   downloadsRoute,
+  playlistsRoute,
   settingsRoute,
 ]);
 

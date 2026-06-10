@@ -8,7 +8,7 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
-import type { CacheEntry, ImportRouteDraft, Source, SourceConnectionMode, SourceKind, Track, UnifiedTrack } from "../../domain/models";
+import type { CacheEntry, ImportRouteDraft, Playlist, Source, SourceConnectionMode, SourceKind, Track, UnifiedTrack } from "../../domain/models";
 import { playlists as seedPlaylists } from "../../domain/mock-data";
 import { baseSources, buildCacheEntries, buildUnifiedTracks, localLibraryStore, type SourcePlaybackIssue } from "./local-library";
 import { METADATA_PREFETCH_VERSION, prefetchRemoteTrackMetadata } from "./remote-metadata-prefetch";
@@ -19,7 +19,8 @@ interface LocalLibraryContextValue {
   sources: Source[];
   registeredSources: Source[];
   cacheEntries: CacheEntry[];
-  playlists: typeof seedPlaylists;
+  playlists: Playlist[];
+  archivedTrackIds: string[];
   isReady: boolean;
   isImporting: boolean;
   lastImportError: string | null;
@@ -51,16 +52,70 @@ interface LocalLibraryContextValue {
   resolveTrackBlob: (trackId: string) => Promise<Blob>;
   reportSourcePlaybackIssue: (input: { sourceId: string; trackId: string; message: string; failedUrl: string; relativePath?: string }) => Promise<void>;
   clearSourcePlaybackIssue: (sourceId: string) => Promise<void>;
+  createPlaylist: (input: { title: string; trackIds?: string[] }) => Playlist;
+  addTracksToPlaylist: (playlistId: string, trackIds: string[]) => void;
+  removeTracksFromPlaylist: (playlistId: string, trackIds: string[]) => void;
+  setTracksArchived: (trackIds: string[], archived?: boolean) => void;
   clearImportSummary: () => void;
 }
 
 const LocalLibraryContext = createContext<LocalLibraryContextValue | null>(null);
+const PLAYLIST_STORAGE_KEY = "indieground:playlists";
+const ARCHIVED_TRACK_STORAGE_KEY = "indieground:archived-track-ids";
+
+const readJsonStorage = <T,>(key: string, fallback: T): T => {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const writeJsonStorage = (key: string, value: unknown) => {
+  window.localStorage.setItem(key, JSON.stringify(value));
+};
+
+const loadPlaylists = (): Playlist[] => {
+  const stored = readJsonStorage<Playlist[]>(PLAYLIST_STORAGE_KEY, []);
+  const byId = new Map<string, Playlist>();
+
+  for (const playlist of seedPlaylists) {
+    byId.set(playlist.id, playlist);
+  }
+
+  for (const playlist of stored) {
+    byId.set(playlist.id, playlist);
+  }
+
+  return [...byId.values()];
+};
+
+const savePlaylists = (playlists: Playlist[]) => {
+  const seedIds = new Set(seedPlaylists.map((playlist) => playlist.id));
+  writeJsonStorage(
+    PLAYLIST_STORAGE_KEY,
+    playlists.filter((playlist) => !seedIds.has(playlist.id) || playlist.createdAt || playlist.updatedAt),
+  );
+};
+
+const loadArchivedTrackIds = () => readJsonStorage<string[]>(ARCHIVED_TRACK_STORAGE_KEY, []);
+const saveArchivedTrackIds = (trackIds: string[]) => writeJsonStorage(ARCHIVED_TRACK_STORAGE_KEY, trackIds);
+
+const createPlaylistId = (title: string) =>
+  `playlist:${title
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "untitled"}:${Date.now().toString(36)}`;
 
 export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
   const [importedTracks, setImportedTracks] = useState<Track[]>([]);
   const [unifiedTracks, setUnifiedTracks] = useState<UnifiedTrack[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [registeredSources, setRegisteredSources] = useState<Source[]>([]);
+  const [playlists, setPlaylists] = useState<Playlist[]>(() => loadPlaylists());
+  const [archivedTrackIds, setArchivedTrackIds] = useState<string[]>(() => loadArchivedTrackIds());
   const [importDrafts, setImportDrafts] = useState<ImportRouteDraft[]>([]);
   const [sourceIssues, setSourceIssues] = useState<SourcePlaybackIssue[]>([]);
   const [isReady, setIsReady] = useState(false);
@@ -333,6 +388,99 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
     setLastImportError(null);
   }, []);
 
+  const createPlaylist = useCallback((input: { title: string; trackIds?: string[] }) => {
+    const now = new Date().toISOString();
+    const title = input.title.trim() || "Untitled Playlist";
+    const firstTrack = input.trackIds?.[0]
+      ? unifiedTracks.find((entry) => entry.track.id === input.trackIds?.[0])?.track
+      : undefined;
+    const playlist: Playlist = {
+      id: createPlaylistId(title),
+      title,
+      description: "User playlist",
+      artworkUrl: firstTrack?.artworkThumbUrl || firstTrack?.artworkUrl || "",
+      trackIds: [...new Set(input.trackIds ?? [])],
+      sourceId: "local-import-device",
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setPlaylists((current) => {
+      const next = [playlist, ...current];
+      savePlaylists(next);
+      return next;
+    });
+
+    return playlist;
+  }, [unifiedTracks]);
+
+  const addTracksToPlaylist = useCallback((playlistId: string, trackIds: string[]) => {
+    if (!trackIds.length) {
+      return;
+    }
+
+    setPlaylists((current) => {
+      const now = new Date().toISOString();
+      const next = current.map((playlist) =>
+        playlist.id === playlistId
+          ? {
+              ...playlist,
+              artworkUrl:
+                playlist.artworkUrl ||
+                unifiedTracks.find((entry) => entry.track.id === trackIds[0])?.track.artworkThumbUrl ||
+                unifiedTracks.find((entry) => entry.track.id === trackIds[0])?.track.artworkUrl ||
+                "",
+              trackIds: [...new Set([...playlist.trackIds, ...trackIds])],
+              updatedAt: now,
+            }
+          : playlist,
+      );
+      savePlaylists(next);
+      return next;
+    });
+  }, [unifiedTracks]);
+
+  const removeTracksFromPlaylist = useCallback((playlistId: string, trackIds: string[]) => {
+    const removeIds = new Set(trackIds);
+
+    setPlaylists((current) => {
+      const now = new Date().toISOString();
+      const next = current.map((playlist) =>
+        playlist.id === playlistId
+          ? {
+              ...playlist,
+              trackIds: playlist.trackIds.filter((trackId) => !removeIds.has(trackId)),
+              updatedAt: now,
+            }
+          : playlist,
+      );
+      savePlaylists(next);
+      return next;
+    });
+  }, []);
+
+  const setTracksArchived = useCallback((trackIds: string[], archived = true) => {
+    if (!trackIds.length) {
+      return;
+    }
+
+    setArchivedTrackIds((current) => {
+      const next = new Set(current);
+
+      for (const trackId of trackIds) {
+        if (archived) {
+          next.add(trackId);
+        } else {
+          next.delete(trackId);
+        }
+      }
+
+      const value = [...next];
+      saveArchivedTrackIds(value);
+      return value;
+    });
+  }, []);
+
   const cacheEntries = useMemo(() => buildCacheEntries(importedTracks, []), [importedTracks]);
   const importedStorageMb = useMemo(
     () =>
@@ -350,7 +498,8 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
       sources,
       registeredSources,
       cacheEntries,
-      playlists: seedPlaylists,
+      playlists,
+      archivedTrackIds,
       isReady,
       isImporting,
       lastImportError,
@@ -373,12 +522,19 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
       resolveTrackStreamCandidates,
       reportSourcePlaybackIssue,
       clearSourcePlaybackIssue,
+      createPlaylist,
+      addTracksToPlaylist,
+      removeTracksFromPlaylist,
+      setTracksArchived,
       clearImportSummary,
     }),
     [
+      addTracksToPlaylist,
+      archivedTrackIds,
       cacheEntries,
       bindTrackStreamBase,
       clearTrackStreamBinding,
+      createPlaylist,
       updateTrackMetadata,
       prefetchTrackMetadata,
       clearImportSummary,
@@ -390,6 +546,7 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
       isReady,
       lastImportError,
       lastImportSummary,
+      playlists,
       registerRemoteSource,
       registerResolvedSourceTracks,
       reportSourcePlaybackIssue,
@@ -399,9 +556,11 @@ export const LocalLibraryProvider = ({ children }: PropsWithChildren) => {
       sources,
       sourceIssues,
       registeredSources,
+      removeTracksFromPlaylist,
       unifiedTracks,
       clearSourcePlaybackIssue,
       removeRegisteredSource,
+      setTracksArchived,
       updateRegisteredSource,
       updateRegisteredSourceStreamBase,
     ],

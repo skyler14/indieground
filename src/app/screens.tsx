@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { sourceKindLabel } from "../domain/library";
 import { playlists } from "../domain/mock-data";
-import type { ImportBehaviorPolicy, Source, UnifiedTrack } from "../domain/models";
+import type { ImportBehaviorPolicy, Playlist, Source, UnifiedTrack } from "../domain/models";
 import { HierarchyTrackTable } from "../features/library/HierarchyTrackTable";
 import { useLibrarySearch } from "../features/library/useLibrarySearch";
 import { useLibrarySearchUi } from "../features/library/LibrarySearchUiProvider";
@@ -376,12 +376,13 @@ export const HomePage = () => {
 
 export const LibraryPage = () => {
   const { q } = useSearch({ from: "/library" });
-  const { importedTracks, sources, unifiedTracks } = useLocalLibrary();
+  const { archivedTrackIds, importedTracks, sources, unifiedTracks } = useLocalLibrary();
   const { setStatus: setSearchStatus } = useLibrarySearchUi();
   const { isTrackLibraryVisible } = useSourcePreferences();
+  const archivedTrackIdSet = useMemo(() => new Set(archivedTrackIds), [archivedTrackIds]);
   const visibleTracks = useMemo(
-    () => unifiedTracks.filter((entry) => isTrackLibraryVisible(entry.track)),
-    [isTrackLibraryVisible, unifiedTracks],
+    () => unifiedTracks.filter((entry) => !archivedTrackIdSet.has(entry.track.id) && isTrackLibraryVisible(entry.track)),
+    [archivedTrackIdSet, isTrackLibraryVisible, unifiedTracks],
   );
   const { error: searchError, isIndexing, results } = useLibrarySearch(visibleTracks, sources, q);
   const filteredTracks = q.trim() ? results : visibleTracks;
@@ -409,6 +410,93 @@ export const LibraryPage = () => {
       </section>
 
       <ProgressiveTrackList items={filteredTracks} />
+    </div>
+  );
+};
+
+const playlistTrackEntries = (playlist: Playlist | null, items: UnifiedTrack[]) => {
+  if (!playlist) {
+    return [];
+  }
+
+  const byTrackId = new Map(items.map((entry) => [entry.track.id, entry]));
+  return playlist.trackIds.map((trackId) => byTrackId.get(trackId)).filter((entry): entry is UnifiedTrack => Boolean(entry));
+};
+
+export const PlaylistsPage = () => {
+  const { id } = useSearch({ from: "/playlists" });
+  const navigate = useNavigate({ from: "/playlists" });
+  const { playlists, unifiedTracks } = useLocalLibrary();
+  const { currentTrack, queue, queueIndex } = usePlayback();
+  const queuePlaylist = useMemo<Playlist>(
+    () => ({
+      id: "queue",
+      title: "Queue",
+      description: "Current play order",
+      artworkUrl: currentTrack.artworkThumbUrl || currentTrack.artworkUrl,
+      trackIds: queue.map((track) => track.id),
+      sourceId: currentTrack.sourceId,
+    }),
+    [currentTrack, queue],
+  );
+  const allPlaylists = useMemo(() => [queuePlaylist, ...playlists], [playlists, queuePlaylist]);
+  const selectedPlaylist = allPlaylists.find((playlist) => playlist.id === id) ?? allPlaylists[0] ?? null;
+  const selectedItems = useMemo(
+    () => (selectedPlaylist?.id === "queue"
+      ? queue.map((track) => unifiedTracks.find((entry) => entry.track.id === track.id)).filter((entry): entry is UnifiedTrack => Boolean(entry))
+      : playlistTrackEntries(selectedPlaylist, unifiedTracks)),
+    [queue, selectedPlaylist, unifiedTracks],
+  );
+
+  useEffect(() => {
+    if (!id && selectedPlaylist) {
+      void navigate({ search: { id: selectedPlaylist.id }, replace: true });
+    }
+  }, [id, navigate, selectedPlaylist]);
+
+  return (
+    <div className="page-stack">
+      <section className="page-head playlist-head">
+        <div>
+          <p className="eyebrow">Playlists</p>
+          <h1 className="page-title">Queue and saved sets.</h1>
+        </div>
+      </section>
+
+      <div className="playlist-layout">
+        <aside className="playlist-sidebar glass-panel">
+          {allPlaylists.map((playlist) => {
+            const active = selectedPlaylist?.id === playlist.id;
+            return (
+              <button
+                key={playlist.id}
+                className={`playlist-card ${active ? "playlist-card-active" : ""}`}
+                type="button"
+                onClick={() => void navigate({ search: { id: playlist.id }, replace: true })}
+              >
+                <img alt="" className="playlist-card-art" src={playlist.artworkUrl || currentTrack.artworkThumbUrl || currentTrack.artworkUrl} />
+                <span>
+                  <strong>{playlist.title}</strong>
+                  <small>{playlist.id === "queue" ? `${queueIndex + 1}/${queue.length} playing` : `${playlist.trackIds.length} tracks`}</small>
+                </span>
+              </button>
+            );
+          })}
+        </aside>
+        <section className="playlist-main">
+          <div className="playlist-title-row">
+            <div>
+              <p className="eyebrow">{selectedPlaylist?.id === "queue" ? "Ephemeral" : "Playlist"}</p>
+              <h2>{selectedPlaylist?.title ?? "Queue"}</h2>
+            </div>
+            <span>{selectedItems.length} tracks</span>
+          </div>
+          <ProgressiveTrackList
+            items={selectedItems}
+            playlistId={selectedPlaylist?.id === "queue" ? undefined : selectedPlaylist?.id}
+          />
+        </section>
+      </div>
     </div>
   );
 };
@@ -567,6 +655,7 @@ const SourceRepairPanel = ({
 
 export const DownloadsPage = () => {
   const {
+    archivedTrackIds,
     bindTrackStreamBase,
     clearSourcePlaybackIssue,
     importedStorageMb,
@@ -595,17 +684,26 @@ export const DownloadsPage = () => {
 
   const cachedPlaybackMb = 0;
   const registeredSourceIds = useMemo(() => new Set(registeredSources.map((source) => source.id)), [registeredSources]);
+  const archivedTrackIdSet = useMemo(() => new Set(archivedTrackIds), [archivedTrackIds]);
   const localSources = useMemo(
     () => sources.filter((source) => source.kind !== "public-manifest" || registeredSourceIds.has(source.id)),
     [registeredSourceIds, sources],
   );
-  const groupedLibraryItems = useMemo(() => {
+  const sourceManagedItems = useMemo(() => {
     const sourceKindMap = new Map(sources.map((source) => [source.id, source.kind]));
     return unifiedTracks.filter((entry) => {
       const sourceKind = sourceKindMap.get(entry.track.sourceId);
       return sourceKind && (sourceKind !== "public-manifest" || registeredSourceIds.has(entry.track.sourceId));
     });
   }, [registeredSourceIds, sources, unifiedTracks]);
+  const groupedLibraryItems = useMemo(
+    () => sourceManagedItems.filter((entry) => !archivedTrackIdSet.has(entry.track.id)),
+    [archivedTrackIdSet, sourceManagedItems],
+  );
+  const archivedLibraryItems = useMemo(
+    () => sourceManagedItems.filter((entry) => archivedTrackIdSet.has(entry.track.id)),
+    [archivedTrackIdSet, sourceManagedItems],
+  );
   const sourceIssueIds = useMemo(() => sourceIssues.map((issue) => issue.sourceId), [sourceIssues]);
   const activeRepairIssue = useMemo(
     () => sourceIssues.find((issue) => issue.sourceId === repairSourceId),
@@ -783,6 +881,22 @@ export const DownloadsPage = () => {
               onOpenSourceIssue={setRepairSourceId}
               onSelectionChange={setSelectedTrackIds}
             />
+            {archivedLibraryItems.length ? (
+              <div className="archive-section">
+                <div>
+                  <p className="eyebrow">Archived</p>
+                  <h3>Hidden from Library and search</h3>
+                </div>
+                <HierarchyTrackTable
+                  items={archivedLibraryItems}
+                  selectedTrackIds={selectedTrackIds}
+                  sourceIssueIds={sourceIssueIds}
+                  onOpenPolicyMenu={() => setPolicyMenuOpen(true)}
+                  onOpenSourceIssue={setRepairSourceId}
+                  onSelectionChange={setSelectedTrackIds}
+                />
+              </div>
+            ) : null}
           </div>
         </section>
       </div>
