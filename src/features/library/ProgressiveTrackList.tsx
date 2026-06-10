@@ -284,10 +284,12 @@ export const ProgressiveTrackList = ({ items, playlistId }: ProgressiveTrackList
   const queuedTrackPosition = useMemo(() => {
     const explicitIds = new Set(explicitQueueTrackIds);
     const positions = new Map<string, number>();
+    let explicitPosition = 1;
 
     queue.forEach((track, index) => {
       if (index > queueIndex && explicitIds.has(track.id)) {
-        positions.set(track.id, index - queueIndex);
+        positions.set(track.id, explicitPosition);
+        explicitPosition += 1;
       }
     });
 

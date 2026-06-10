@@ -697,6 +697,115 @@ input {
   font-weight: 700;
 }
 
+.queue-sidebar {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  min-height: 0;
+}
+
+.queue-sidebar-current,
+.queue-sidebar-row {
+  display: grid;
+  align-items: center;
+  min-width: 0;
+  border-radius: 8px;
+  text-align: left;
+  color: var(--theme-colors-foreground);
+}
+
+.queue-sidebar-current {
+  grid-template-columns: 3.25rem minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  border: 1px solid var(--theme-colors-border);
+  background: rgba(255, 248, 235, 0.07);
+  padding: 0.75rem;
+}
+
+.queue-sidebar-current:hover,
+.queue-sidebar-row:hover {
+  background: rgba(255, 248, 235, 0.1);
+}
+
+.queue-sidebar-current img {
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.queue-sidebar-current span,
+.queue-sidebar-row span:last-child {
+  display: grid;
+  min-width: 0;
+}
+
+.queue-sidebar-current small,
+.queue-sidebar-row small {
+  color: var(--theme-text-soft);
+  font-size: 0.75rem;
+}
+
+.queue-sidebar-current strong,
+.queue-sidebar-row strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.queue-sidebar-current em {
+  overflow: hidden;
+  color: var(--theme-text-secondary);
+  font-size: 0.82rem;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-sidebar-list {
+  display: grid;
+  gap: 0.35rem;
+  max-height: min(55vh, 520px);
+  overflow: auto;
+  padding-right: 0.15rem;
+}
+
+.queue-sidebar-row {
+  grid-template-columns: 2rem minmax(0, 1fr);
+  gap: 0.65rem;
+  background: rgba(255, 248, 235, 0.045);
+  padding: 0.55rem;
+}
+
+.queue-sidebar-badge {
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 248, 235, 0.3);
+  color: var(--theme-colors-accent);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.queue-sidebar-badge-natural {
+  color: var(--theme-text-soft);
+  opacity: 0.72;
+}
+
+.queue-sidebar-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  border: 1px dashed rgba(255, 248, 235, 0.16);
+  border-radius: 8px;
+  padding: 1rem;
+  color: var(--theme-text-soft);
+  text-align: center;
+}
+
 @media (max-width: 860px) {
   .playlist-layout {
     grid-template-columns: 1fr;

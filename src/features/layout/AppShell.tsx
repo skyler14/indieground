@@ -1,25 +1,23 @@
 import { Avatar, Button, Card, Chip, Input } from "@heroui/react";
 import {
   Bell,
-  CirclePlay,
   Download,
   Home,
   Library,
   ListMusic,
-  Radio,
+  ListPlus,
+  Play,
   Search,
   Settings,
   Sparkles,
-  Smartphone,
-  UserRound,
 } from "lucide-react";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { devices, identity } from "../../domain/mock-data";
-import { demoRadioSession } from "../../transports/radio";
+import { identity } from "../../domain/mock-data";
 import { MiniPlayer } from "../playback/components/MiniPlayer";
 import { PlayerSheet } from "../playback/components/PlayerSheet";
 import { useLibrarySearchUi } from "../library/LibrarySearchUiProvider";
+import { usePlayback } from "../playback/PlaybackProvider";
 
 const navItems = [
   { to: "/", label: "Home", icon: Home },
@@ -36,7 +34,10 @@ export const AppShell = () => {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [searchValue, setSearchValue] = useState(routeQuery);
   const { count, error: searchError, indexing } = useLibrarySearchUi();
+  const { currentTrack, explicitQueueTrackIds, playTrack, queue, queueIndex } = usePlayback();
   const hideRightSidebar = pathname === "/downloads";
+  const upcomingQueue = queue.slice(queueIndex + 1);
+  const explicitQueueIdSet = new Set(explicitQueueTrackIds);
 
   useEffect(() => {
     setSearchValue(pathname === "/library" ? routeQuery : "");
@@ -194,52 +195,70 @@ export const AppShell = () => {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs uppercase tracking-[0.24em] text-[var(--theme-colors-muted)]">
-                Group play
+                Playing queue
               </p>
-              <h2 className="text-xl font-semibold">Radio master</h2>
+              <h2 className="text-xl font-semibold">Up next</h2>
             </div>
-            <Button className="theme-icon-button" isIconOnly size="sm" variant="ghost">
-              <Radio size={16} />
+            <Button
+              aria-label="Open queue"
+              className="theme-icon-button"
+              isIconOnly
+              size="sm"
+              variant="ghost"
+              onPress={() => void navigate({ to: "/playlists", search: { id: "queue" } })}
+            >
+              <ListMusic size={16} />
             </Button>
           </div>
 
-          <Card className="mt-4 bg-white/0">
-            <Card.Header>
-              <Card.Title>{demoRadioSession.code}</Card.Title>
-              <Card.Description>
-                One master publishes track, position, and play state. Listeners resolve bytes independently.
-              </Card.Description>
-            </Card.Header>
-            <Card.Content className="space-y-3">
-              <div className="flex items-center justify-between rounded-[20px] border border-[var(--theme-colors-border)] bg-[var(--theme-colors-glass)] p-4">
-                <div>
-                  <p className="text-sm font-medium">Live listeners</p>
-                  <p className="text-3xl font-semibold">{demoRadioSession.listeners}</p>
+          <div className="queue-sidebar">
+            <button
+              className="queue-sidebar-current"
+              type="button"
+              onClick={() => void navigate({ to: "/playlists", search: { id: "queue" } })}
+            >
+              <img alt="" src={currentTrack.artworkThumbUrl || currentTrack.artworkUrl} />
+              <span>
+                <small>Now playing</small>
+                <strong>{currentTrack.title}</strong>
+                <em>{currentTrack.artist}</em>
+              </span>
+              <Play size={18} fill="currentColor" />
+            </button>
+
+            <div className="queue-sidebar-list">
+              {upcomingQueue.length ? (
+                upcomingQueue.slice(0, 12).map((track, index) => {
+                  const explicitIndex = upcomingQueue
+                    .slice(0, index + 1)
+                    .filter((candidate) => explicitQueueIdSet.has(candidate.id)).length;
+                  const explicit = explicitQueueIdSet.has(track.id);
+
+                  return (
+                    <button
+                      key={`${track.id}:${index}`}
+                      className="queue-sidebar-row"
+                      type="button"
+                      onClick={() => playTrack(track, queue)}
+                    >
+                      <span className={explicit ? "queue-sidebar-badge" : "queue-sidebar-badge queue-sidebar-badge-natural"}>
+                        {explicit ? explicitIndex : index + 1}
+                      </span>
+                      <span className="min-w-0">
+                        <strong>{track.title}</strong>
+                        <small>{track.artist}</small>
+                      </span>
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="queue-sidebar-empty">
+                  <ListPlus size={20} />
+                  <p>Add tracks from Library to build a queue.</p>
                 </div>
-                <CirclePlay className="text-[var(--theme-colors-accent)]" size={28} />
-              </div>
-              <div className="space-y-2">
-                {devices.map((device) => (
-                  <div key={device.id} className="flex items-center justify-between rounded-[18px] bg-[var(--theme-colors-glass)] px-3 py-2">
-                    <div className="flex items-center gap-3">
-                      <div className="rounded-full bg-[var(--theme-colors-accentCoolSoft)] p-2">
-                        {device.type === "phone" ? <Smartphone size={14} /> : <UserRound size={14} />}
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium">{device.name}</p>
-                        <p className="text-xs text-[var(--theme-colors-muted)]">
-                          {device.online ? "Available" : "Offline"}
-                        </p>
-                      </div>
-                    </div>
-                    <Chip color={device.online ? "success" : "warning"} size="sm" variant="soft">
-                      {device.online ? "Ready" : "Dormant"}
-                    </Chip>
-                  </div>
-                ))}
-              </div>
-            </Card.Content>
-          </Card>
+              )}
+            </div>
+          </div>
         </aside>
       </div>
 
