@@ -516,6 +516,11 @@ export const ProgressiveTrackList = ({ items, playlistId }: ProgressiveTrackList
     setTrackMenu(null);
   };
 
+  const selectAllVisible = () => {
+    setSelectedTrackIds(sortedItems.map((entry) => entry.track.id));
+    setTrackMenu(null);
+  };
+
   const openTrackMenu = (entry: UnifiedTrack, x: number, y: number) => {
     const trackIds = selectedTrackIdSet.has(entry.track.id) ? selectedTrackIds : [entry.track.id];
     setSelectedTrackIds(trackIds);
@@ -633,6 +638,15 @@ export const ProgressiveTrackList = ({ items, playlistId }: ProgressiveTrackList
             key={entry.canonicalId}
             className={`track-table-row track-row-progressive ${isCurrent ? "track-table-row-active" : ""} ${selected ? "track-table-row-selected" : ""}`}
             onClick={(event) => {
+              if (event.metaKey || event.ctrlKey) {
+                setSelectedTrackIds((current) =>
+                  current.includes(entry.track.id)
+                    ? current.filter((trackId) => trackId !== entry.track.id)
+                    : [...current, entry.track.id],
+                );
+                return;
+              }
+
               if (event.shiftKey) {
                 setSelectedTrackIds((current) => [...new Set([...current, entry.track.id])]);
                 return;
@@ -850,15 +864,27 @@ export const ProgressiveTrackList = ({ items, playlistId }: ProgressiveTrackList
                   {anyArchived ? "Unarchive" : "Archive"}
                 </button>
                 <div className="track-row-menu-separator" />
-                <button className="track-row-menu-item" type="button" onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "artist")}>
-                  Select all by artist
-                </button>
-                <button className="track-row-menu-item" type="button" onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "album")}>
-                  Select all by album
-                </button>
-                <button className="track-row-menu-item" type="button" onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "albumArtist")}>
-                  Select all by album artist
-                </button>
+                <div className="track-row-menu-item track-row-menu-parent">
+                  <span>
+                    <Check size={15} />
+                    Select all
+                  </span>
+                  <ChevronRight size={14} />
+                  <div className="track-row-submenu">
+                    <button className="track-row-menu-item" type="button" onClick={selectAllVisible}>
+                      All visible
+                    </button>
+                    <button className="track-row-menu-item" type="button" onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "artist")}>
+                      By artist
+                    </button>
+                    <button className="track-row-menu-item" type="button" onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "album")}>
+                      By album
+                    </button>
+                    <button className="track-row-menu-item" type="button" onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "albumArtist")}>
+                      By album artist
+                    </button>
+                  </div>
+                </div>
               </>
             );
           })()}
