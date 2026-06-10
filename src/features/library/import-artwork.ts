@@ -23,12 +23,20 @@ interface ImportedTrackMetadata {
   title?: string;
   artist?: string;
   album?: string;
+  albumArtist?: string;
+  genres?: string[];
+  composer?: string;
+  trackNumber?: number;
+  discNumber?: number;
+  bpm?: number;
+  bitrateKbps?: number;
+  sampleRateHz?: number;
   year?: number;
   durationSeconds?: number;
   artwork?: ImportArtworkResult;
 }
 
-type ParseBlob = typeof import("music-metadata-browser")["parseBlob"];
+type ParseBlob = typeof import("music-metadata")["parseBlob"];
 
 const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif", "avif"]);
 const COVER_FILE_PRIORITY = ["cover", "folder", "front", "album", "albumart", "album-art", "thumb", "thumbnail"];
@@ -58,7 +66,7 @@ const inferMimeType = (fileName: string) => {
 
 const getParseBlob = () => {
   if (!parseBlobLoader) {
-    parseBlobLoader = import("music-metadata-browser").then((module) => module.parseBlob);
+    parseBlobLoader = import("music-metadata").then((module) => module.parseBlob);
   }
 
   return parseBlobLoader;
@@ -345,6 +353,16 @@ export const extractImportedTrackMetadata = async (
     title: metadata?.common.title ?? undefined,
     artist: metadata?.common.artist ?? metadata?.common.albumartist ?? undefined,
     album: metadata?.common.album ?? undefined,
+    albumArtist: metadata?.common.albumartist ?? undefined,
+    genres: metadata?.common.genre?.filter(Boolean),
+    composer: metadata?.common.composer?.filter(Boolean).join("; ") || undefined,
+    trackNumber: metadata?.common.track.no ?? undefined,
+    discNumber: metadata?.common.disk.no ?? undefined,
+    bpm: typeof metadata?.common.bpm === "number" ? metadata.common.bpm : undefined,
+    bitrateKbps: Number.isFinite(metadata?.format.bitrate)
+      ? Math.round((metadata?.format.bitrate ?? 0) / 1000)
+      : undefined,
+    sampleRateHz: Number.isFinite(metadata?.format.sampleRate) ? metadata?.format.sampleRate : undefined,
     year: typeof metadata?.common.year === "number" ? metadata.common.year : undefined,
     durationSeconds: Number.isFinite(metadata?.format.duration) ? Math.round(metadata?.format.duration ?? 0) : undefined,
     artwork,

@@ -11,6 +11,22 @@ const formatTime = (ms: number) => {
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 };
 
+const isTypingControl = (target: EventTarget | null) => {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  if (target.isContentEditable || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+    return true;
+  }
+
+  if (!(target instanceof HTMLInputElement)) {
+    return false;
+  }
+
+  return !["button", "checkbox", "color", "file", "radio", "range", "reset", "submit"].includes(target.type);
+};
+
 export const MiniPlayer = () => {
   const {
     adjustVolume,
@@ -64,12 +80,7 @@ export const MiniPlayer = () => {
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target;
-
-      if (
-        target instanceof HTMLElement &&
-        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
-      ) {
+      if (isTypingControl(event.target)) {
         return;
       }
 
@@ -165,7 +176,18 @@ export const MiniPlayer = () => {
       </div>
 
       <div className="player-dock-main">
-        <button className="player-track cursor-pointer text-left" onClick={() => togglePlayer(true)} type="button">
+        <div
+          className="player-track cursor-pointer text-left"
+          role="button"
+          tabIndex={0}
+          onClick={() => togglePlayer(true)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              togglePlayer(true);
+            }
+          }}
+        >
           <div className="player-track-artwork">
             <img alt={currentTrack.album} className="h-14 w-14 rounded-[18px] object-cover" src={currentTrack.artworkUrl} />
             <RepeatModeButton
@@ -193,7 +215,7 @@ export const MiniPlayer = () => {
               ) : null}
             </div>
           </div>
-        </button>
+        </div>
       </div>
 
       <div className="player-controls player-controls-primary">

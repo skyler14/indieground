@@ -1,6 +1,7 @@
 import { Button, Chip, Input } from "@heroui/react";
 import { ChevronDown, FolderPlus, Link2, LoaderCircle, Music2, Server, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { resolveManifestImport } from "../../sources/manifest/manifest-adapter";
 import { analyzeUrlImportTarget } from "../../sources/url-intake";
 import { YOUTUBE_IMPORT_ENABLED } from "../../sources/youtube/feature";
 import { resolveYouTubeImport } from "../../sources/youtube/youtube-adapter";
@@ -32,6 +33,7 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
     lastImportError,
     lastImportSummary,
     registeredSources,
+    unifiedTracks,
     removeRegisteredSource,
     registerRemoteSource,
     registerResolvedSourceTracks,
@@ -41,6 +43,7 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
   const [intakeMode, setIntakeMode] = useState<IntakeMode>("local-files");
   const [urlInput, setUrlInput] = useState("");
   const [urlName, setUrlName] = useState("");
+  const [urlStreamRoot, setUrlStreamRoot] = useState("");
   const [remoteUrl, setRemoteUrl] = useState("");
   const [remoteName, setRemoteName] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -62,19 +65,10 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
         .sort((left, right) => right.priority - left.priority),
     [registeredSources],
   );
-
-  const intakeSummary = useMemo(() => {
-    switch (intakeMode) {
-      case "local-folder":
-        return "Folder import";
-      case "manifest-url":
-        return "Manifest URL";
-      case "remote-root":
-        return "Library root";
-      default:
-        return "Local songs";
-    }
-  }, [intakeMode]);
+  const registeredTrackCount = useMemo(() => {
+    const sourceIds = new Set(registeredSources.map((source) => source.id));
+    return unifiedTracks.reduce((count, entry) => count + (sourceIds.has(entry.track.sourceId) ? 1 : 0), 0);
+  }, [registeredSources, unifiedTracks]);
 
   const onPickFiles = async (files: FileList | null, input: HTMLInputElement | null) => {
     if (!files?.length) {
@@ -109,14 +103,19 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
       return;
     }
 
-    await registerRemoteSource({
-      connectionMode: "remote-manifest",
-      kind: "public-manifest",
-      location: analyzedTarget.normalizedUrl,
-      name: urlName.trim() || deriveDisplayName(analyzedTarget.normalizedUrl),
-    });
+    if (analyzedTarget.kind !== "manifest-url") {
+      throw new Error("YouTube URL intake is disabled in this build.");
+    }
+
+    const resolved = await resolveManifestImport(
+      analyzedTarget,
+      urlName.trim() || deriveDisplayName(analyzedTarget.normalizedUrl),
+      urlStreamRoot.trim() || undefined,
+    );
+    await registerResolvedSourceTracks(resolved);
     setUrlInput("");
     setUrlName("");
+    setUrlStreamRoot("");
   };
 
   const submitRemoteRoot = async () => {
@@ -169,24 +168,33 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
 
   return (
     <section className={`import-surface ${compact ? "import-controls-compact" : ""}`}>
-      <div className="import-surface-header">
-        <div className="import-controls-head w-full">
+      {compact ? (
+        <button
+          aria-expanded={intakeOpen}
+          className="import-surface-header import-surface-disclosure"
+          type="button"
+          onClick={() => setIntakeOpen((current) => !current)}
+        >
+          <div className="import-controls-head w-full">
+            <div>
+              <div className="import-surface-title-row">
+                <h3 className="import-surface-title">Import Music</h3>
+                <ChevronDown className={`import-surface-chevron ${intakeOpen ? "rotate-180" : ""}`} size={18} />
+              </div>
+              <p className="import-surface-description">Add media or register sources without leaving cache management.</p>
+            </div>
+          </div>
+        </button>
+      ) : (
+        <div className="import-surface-header">
           <div>
-            <h3 className="import-surface-title">{compact ? "Source intake" : "Import workbench"}</h3>
+            <h3 className="import-surface-title">Import workbench</h3>
             <p className="import-surface-description">
-              {compact
-                ? "Add media or register sources without leaving cache management."
-                : "Intake stays route-first: files, folders, manifest URLs, and remote roots are registered cleanly before any heavier indexing or transfer behavior is introduced."}
+              Intake stays route-first: files, folders, manifest URLs, and remote roots are registered cleanly before any heavier indexing or transfer behavior is introduced.
             </p>
           </div>
-          {compact ? (
-            <button className="import-collapse-trigger" onClick={() => setIntakeOpen((current) => !current)} type="button">
-              <span>{intakeSummary}</span>
-              <ChevronDown className={intakeOpen ? "rotate-180" : ""} size={16} />
-            </button>
-          ) : null}
         </div>
-      </div>
+      )}
       <div className="import-surface-body space-y-5">
         {intakeOpen ? (
         <div className="import-workbench-grid">
@@ -224,6 +232,13 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
                       value={urlName}
                       variant="secondary"
                       onChange={(event) => setUrlName(event.target.value)}
+                    />
+                    <Input
+                      aria-label="Stream root URL"
+                      placeholder="Optional stream root, e.g. https://151.80.40.155/tlmc/"
+                      value={urlStreamRoot}
+                      variant="secondary"
+                      onChange={(event) => setUrlStreamRoot(event.target.value)}
                     />
                   </>
                 ) : null}
@@ -269,7 +284,7 @@ export const ImportControls = ({ compact = false }: { compact?: boolean }) => {
                   ) : null}
                   <Chip color="success" variant="soft">
                     <Music2 size={12} />
-                    {importedTracks.length} imported
+                    {registeredTrackCount + importedTracks.length} indexed
                   </Chip>
                 </div>
               </div>

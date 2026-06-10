@@ -6,6 +6,7 @@ import { queryClient } from "./query-client";
 import { router } from "./router";
 import { PlaybackProvider } from "../features/playback/PlaybackProvider";
 import { buildThemeCss } from "../theme/app-theme";
+import { LibrarySearchUiProvider } from "../features/library/LibrarySearchUiProvider";
 
 export const App = () => {
   return (
@@ -15,7 +16,9 @@ export const App = () => {
         <LocalLibraryProvider>
           <SourcePreferencesProvider>
             <PlaybackProvider>
-              <RouterProvider context={{ queryClient }} router={router} />
+              <LibrarySearchUiProvider>
+                <RouterProvider context={{ queryClient }} router={router} />
+              </LibrarySearchUiProvider>
             </PlaybackProvider>
           </SourcePreferencesProvider>
         </LocalLibraryProvider>

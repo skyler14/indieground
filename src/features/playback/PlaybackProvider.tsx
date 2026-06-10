@@ -62,11 +62,37 @@ const PlaybackContext = createContext<PlaybackContextValue | null>(null);
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
+const readMediaDurationMs = (audio: HTMLAudioElement) => {
+  if (Number.isFinite(audio.duration) && audio.duration > 0) {
+    return audio.duration * 1000;
+  }
+
+  if (audio.seekable.length) {
+    const seekableEnd = audio.seekable.end(audio.seekable.length - 1);
+    return Number.isFinite(seekableEnd) && seekableEnd > 0 ? seekableEnd * 1000 : 0;
+  }
+
+  return 0;
+};
+
 export const PlaybackProvider = ({ children }: PropsWithChildren) => {
-  const { resolveTrackBlob, resolveTrackStream, unifiedTracks } = useLocalLibrary();
+  const {
+    clearTrackStreamBinding,
+    reportSourcePlaybackIssue,
+    resolveTrackBlob,
+    resolveTrackStreamCandidates,
+    unifiedTracks,
+    updateTrackMetadata,
+  } = useLocalLibrary();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const hasRestoredStateRef = useRef(false);
   const isPlayingRef = useRef(false);
+  const resolvedStreamUrlRef = useRef("");
+  const streamCandidatesRef = useRef<string[]>([]);
+  const streamCandidateIndexRef = useRef(0);
+  const pendingSeekMsRef = useRef<number | null>(null);
+  const currentTrackRef = useRef<Track | null>(null);
+  const persistedDurationRef = useRef(new Map<string, number>());
   const infiniteLoopPlannerRef = useRef<InfiniteBeatPlanner | null>(null);
   const infiniteLoopFrameRef = useRef<number | null>(null);
   const infiniteLoopDebounceRef = useRef<number | null>(null);
@@ -87,6 +113,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
   const [queueIndex, setQueueIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [progressMs, setProgressMs] = useState(0);
+  const [mediaDurationMs, setMediaDurationMs] = useState(0);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>("off");
   const [shuffleEnabled, setShuffleEnabled] = useState(false);
   const [playerOpen, setPlayerOpen] = useState(false);
@@ -99,7 +126,8 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
   const lastAudibleVolumeRef = useRef(0.72);
 
   const currentTrack = queue[queueIndex] ?? allTracks[0];
-  const durationMs = currentTrack.duration * 1000;
+  currentTrackRef.current = currentTrack;
+  const durationMs = mediaDurationMs || currentTrack.duration * 1000;
   const currentSource = unifiedTracks.find((entry) => entry.track.id === currentTrack.id)?.resolvedSource ?? "public-manifest";
   const sourceStatus = sourceOriginLabel[currentSource as SourceKind];
 
@@ -124,7 +152,42 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
       setProgressMs(audio.currentTime * 1000);
     };
 
+    const syncMediaTimeline = () => {
+      const nextDurationMs = readMediaDurationMs(audio);
+
+      if (nextDurationMs > 0) {
+        setMediaDurationMs(nextDurationMs);
+        const track = currentTrackRef.current;
+        const metadataDuration =
+          Number.isFinite(audio.duration) && audio.duration > 0
+            ? Math.round(audio.duration)
+            : 0;
+
+        if (
+          track &&
+          metadataDuration > 0 &&
+          Math.abs(metadataDuration - track.duration) > 1 &&
+          persistedDurationRef.current.get(track.id) !== metadataDuration
+        ) {
+          persistedDurationRef.current.set(track.id, metadataDuration);
+          void updateTrackMetadata(track.id, { duration: metadataDuration });
+        }
+      }
+
+      if (pendingSeekMsRef.current !== null && audio.readyState >= HTMLMediaElement.HAVE_METADATA) {
+        const targetMs = nextDurationMs
+          ? clamp(pendingSeekMsRef.current, 0, nextDurationMs)
+          : Math.max(0, pendingSeekMsRef.current);
+        audio.currentTime = targetMs / 1000;
+        setProgressMs(targetMs);
+        pendingSeekMsRef.current = null;
+      }
+    };
+
     audio.addEventListener("timeupdate", handleTimeUpdate);
+    audio.addEventListener("loadedmetadata", syncMediaTimeline);
+    audio.addEventListener("durationchange", syncMediaTimeline);
+    audio.addEventListener("progress", syncMediaTimeline);
 
     const storedState = window.localStorage.getItem(STORAGE_KEY);
 
@@ -168,6 +231,9 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
 
     return () => {
       audio.removeEventListener("timeupdate", handleTimeUpdate);
+      audio.removeEventListener("loadedmetadata", syncMediaTimeline);
+      audio.removeEventListener("durationchange", syncMediaTimeline);
+      audio.removeEventListener("progress", syncMediaTimeline);
     };
   }, []);
 
@@ -265,8 +331,12 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
     let active = true;
 
     const setSource = async () => {
-      const needsResolvedStream = Boolean(currentTrack.streamResolver) || (currentTrack.localOnly && !currentTrack.streamUrl);
-      const nextStreamUrl = needsResolvedStream ? await resolveTrackStream(currentTrack.id) : currentTrack.streamUrl;
+      const needsResolvedStream = Boolean(currentTrack.streamResolver) || (currentTrack.localOnly && !currentTrack.streamUrl) || currentTrack.tags?.includes("manifest") || !currentTrack.streamUrl;
+      const candidates = needsResolvedStream ? await resolveTrackStreamCandidates(currentTrack.id) : [currentTrack.streamUrl];
+      const nextStreamUrl = candidates[0] ?? "";
+      streamCandidatesRef.current = candidates;
+      streamCandidateIndexRef.current = 0;
+      resolvedStreamUrlRef.current = nextStreamUrl;
 
       if (!active) {
         if (needsResolvedStream && nextStreamUrl.startsWith("blob:")) {
@@ -282,10 +352,18 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
         syncResolvedObjectUrl(null);
       }
 
+      if (!nextStreamUrl) {
+        throw new Error(`No playback URL candidates for: ${currentTrack.id}`);
+      }
+
       if (audio.src !== nextStreamUrl) {
         audio.pause();
         audio.src = nextStreamUrl;
-        audio.currentTime = progressMs / 1000;
+        audio.load();
+
+        if (progressMs > 0) {
+          pendingSeekMsRef.current = progressMs;
+        }
       }
 
       if (isPlayingRef.current) {
@@ -295,14 +373,73 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
       }
     };
 
-    void setSource().catch(() => {
+    void setSource().catch((error) => {
+      void reportSourcePlaybackIssue({
+        failedUrl: resolvedStreamUrlRef.current || currentTrack.streamUrl,
+        message: error instanceof Error ? error.message : "Unable to resolve playback URL.",
+        relativePath: currentTrack.relativePath,
+        sourceId: currentTrack.sourceId,
+        trackId: currentTrack.id,
+      });
       setIsPlaying(false);
     });
 
     return () => {
       active = false;
     };
-  }, [currentTrack.id, currentTrack.localOnly, currentTrack.streamUrl, resolveTrackStream]);
+  }, [currentTrack.id, currentTrack.localOnly, currentTrack.relativePath, currentTrack.sourceId, currentTrack.streamUrl, reportSourcePlaybackIssue, resolveTrackStreamCandidates]);
+
+  useEffect(() => {
+    setMediaDurationMs(0);
+    pendingSeekMsRef.current = null;
+  }, [currentTrack.id]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+
+    if (!audio) {
+      return;
+    }
+
+    const handleAudioError = () => {
+      if (!audio.src) {
+        return;
+      }
+
+      const nextIndex = streamCandidateIndexRef.current + 1;
+      const nextCandidate = streamCandidatesRef.current[nextIndex];
+
+      if (nextCandidate) {
+        if (streamCandidateIndexRef.current === 0) {
+          void clearTrackStreamBinding(currentTrack.id);
+        }
+
+        streamCandidateIndexRef.current = nextIndex;
+        resolvedStreamUrlRef.current = nextCandidate;
+        audio.src = nextCandidate;
+        audio.currentTime = 0;
+
+        if (isPlayingRef.current) {
+          void audio.play().catch(() => {
+            setIsPlaying(false);
+          });
+        }
+
+        return;
+      }
+
+      void reportSourcePlaybackIssue({
+        failedUrl: audio.src,
+        message: "The browser could not load this audio URL.",
+        relativePath: currentTrack.relativePath,
+        sourceId: currentTrack.sourceId,
+        trackId: currentTrack.id,
+      });
+    };
+
+    audio.addEventListener("error", handleAudioError);
+    return () => audio.removeEventListener("error", handleAudioError);
+  }, [clearTrackStreamBinding, currentTrack.id, currentTrack.relativePath, currentTrack.sourceId, reportSourcePlaybackIssue]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -530,18 +667,27 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
   };
 
   const seek = (value: number) => {
-    const clamped = clamp(value, 0, durationMs);
-    setProgressMs(clamped);
+    const audio = audioRef.current;
+    const liveDurationMs = audio ? readMediaDurationMs(audio) : 0;
+    const knownDurationMs = liveDurationMs || durationMs;
+    const targetMs = knownDurationMs > 0 ? clamp(value, 0, knownDurationMs) : Math.max(0, value);
+    setProgressMs(targetMs);
 
-    if (audioRef.current) {
-      audioRef.current.currentTime = clamped / 1000;
+    if (audio) {
+      if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) {
+        audio.currentTime = targetMs / 1000;
+        pendingSeekMsRef.current = null;
+      } else {
+        pendingSeekMsRef.current = targetMs;
+      }
     }
 
-    syncInfiniteLoopPlanner(clamped);
+    syncInfiniteLoopPlanner(targetMs);
   };
 
   const seekRelative = (deltaMs: number) => {
-    seek(progressMs + deltaMs);
+    const liveProgressMs = audioRef.current ? audioRef.current.currentTime * 1000 : progressMs;
+    seek(liveProgressMs + deltaMs);
   };
 
   const cycleRepeatMode = () => {

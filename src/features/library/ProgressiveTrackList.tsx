@@ -1,9 +1,11 @@
 import { Button, Chip } from "@heroui/react";
-import { CloudDownload } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, ChevronUp, CloudDownload, Settings2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { sourceKindLabel } from "../../domain/library";
 import type { UnifiedTrack } from "../../domain/models";
 import { usePlayback } from "../playback/PlaybackProvider";
+import { useLocalLibrary } from "./LocalLibraryProvider";
+import { METADATA_PREFETCH_VERSION } from "./remote-metadata-prefetch";
 
 const availabilityTone: Record<string, "accent" | "success" | "warning" | "default"> = {
   Imported: "accent",
@@ -14,105 +16,533 @@ const availabilityTone: Record<string, "accent" | "success" | "warning" | "defau
 };
 
 const formatDuration = (seconds: number) => {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return "--:--";
+  }
+
   const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
+  const remainder = Math.round(seconds % 60);
   return `${minutes}:${remainder.toString().padStart(2, "0")}`;
 };
 
-const PAGE_SIZE = 24;
+const formatSize = (megabytes?: number) => {
+  if (!Number.isFinite(megabytes)) {
+    return "";
+  }
+
+  return megabytes! >= 1024 ? `${(megabytes! / 1024).toFixed(1)} GB` : `${megabytes!.toFixed(1)} MB`;
+};
+
+type ColumnId =
+  | "title"
+  | "artist"
+  | "album"
+  | "albumArtist"
+  | "trackNumber"
+  | "discNumber"
+  | "year"
+  | "genre"
+  | "composer"
+  | "duration"
+  | "source"
+  | "format"
+  | "bitrate"
+  | "sampleRate"
+  | "size"
+  | "dateAdded"
+  | "path";
+
+interface ColumnDefinition {
+  id: ColumnId;
+  label: string;
+  width: string;
+  defaultVisible?: boolean;
+  align?: "left" | "right";
+  value: (entry: UnifiedTrack) => number | string;
+  render?: (entry: UnifiedTrack) => ReactNode;
+}
+
+const COLUMN_STORAGE_KEY = "indieground:library-columns";
+const DEFAULT_COLUMNS: ColumnId[] = ["title", "artist", "album", "source", "duration"];
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+const columns: ColumnDefinition[] = [
+  { id: "title", label: "Title", width: "minmax(260px, 1.6fr)", defaultVisible: true, value: ({ track }) => track.title },
+  { id: "artist", label: "Artist", width: "minmax(150px, 1fr)", defaultVisible: true, value: ({ track }) => track.artist },
+  { id: "album", label: "Album", width: "minmax(170px, 1fr)", defaultVisible: true, value: ({ track }) => track.album },
+  { id: "albumArtist", label: "Album artist", width: "minmax(150px, 1fr)", value: ({ track }) => track.albumArtist ?? "" },
+  {
+    id: "trackNumber",
+    label: "Track",
+    width: "72px",
+    align: "right",
+    value: ({ track }) => track.trackNumber ?? 0,
+    render: ({ track }) => track.trackNumber ?? "",
+  },
+  {
+    id: "discNumber",
+    label: "Disc",
+    width: "64px",
+    align: "right",
+    value: ({ track }) => track.discNumber ?? 0,
+    render: ({ track }) => track.discNumber ?? "",
+  },
+  {
+    id: "year",
+    label: "Year",
+    width: "76px",
+    align: "right",
+    value: ({ track }) => track.year ?? 0,
+    render: ({ track }) => track.year ?? "",
+  },
+  {
+    id: "genre",
+    label: "Genre",
+    width: "minmax(140px, 0.9fr)",
+    value: ({ track }) => track.genres?.join(", ") ?? "",
+  },
+  { id: "composer", label: "Composer", width: "minmax(160px, 1fr)", value: ({ track }) => track.composer ?? "" },
+  {
+    id: "duration",
+    label: "Time",
+    width: "72px",
+    align: "right",
+    defaultVisible: true,
+    value: ({ track }) => track.duration,
+    render: ({ track }) => formatDuration(track.duration),
+  },
+  {
+    id: "source",
+    label: "Source",
+    width: "minmax(130px, 0.9fr)",
+    defaultVisible: true,
+    value: (entry) => entry.availability.map((kind) => sourceKindLabel[kind]).join(" "),
+    render: (entry) => (
+      <div className="track-table-source">
+        {entry.availability.map((availability) => {
+          const label = sourceKindLabel[availability];
+          return (
+            <Chip key={availability} color={availabilityTone[label]} size="sm" variant="soft">
+              {label}
+            </Chip>
+          );
+        })}
+      </div>
+    ),
+  },
+  {
+    id: "format",
+    label: "Format",
+    width: "100px",
+    value: ({ track }) => track.mimeType?.replace(/^audio\//, "").toUpperCase() ?? "",
+  },
+  {
+    id: "bitrate",
+    label: "Bitrate",
+    width: "94px",
+    align: "right",
+    value: ({ track }) => track.bitrateKbps ?? 0,
+    render: ({ track }) => track.bitrateKbps ? `${track.bitrateKbps} kbps` : "",
+  },
+  {
+    id: "sampleRate",
+    label: "Sample rate",
+    width: "110px",
+    align: "right",
+    value: ({ track }) => track.sampleRateHz ?? 0,
+    render: ({ track }) => track.sampleRateHz ? `${(track.sampleRateHz / 1000).toFixed(1)} kHz` : "",
+  },
+  {
+    id: "size",
+    label: "Size",
+    width: "88px",
+    align: "right",
+    value: ({ track }) => track.byteSizeMb ?? 0,
+    render: ({ track }) => formatSize(track.byteSizeMb),
+  },
+  {
+    id: "dateAdded",
+    label: "Date added",
+    width: "120px",
+    value: ({ track }) => track.importedAt ?? "",
+    render: ({ track }) => track.importedAt ? new Date(track.importedAt).toLocaleDateString() : "",
+  },
+  {
+    id: "path",
+    label: "Path",
+    width: "minmax(240px, 1.4fr)",
+    value: ({ track }) => track.relativePath ?? track.fileName ?? "",
+  },
+];
+
+const loadVisibleColumns = () => {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(COLUMN_STORAGE_KEY) ?? "[]") as ColumnId[];
+    const valid = stored.filter((id) => columns.some((column) => column.id === id));
+    return valid.length ? valid : DEFAULT_COLUMNS;
+  } catch {
+    return DEFAULT_COLUMNS;
+  }
+};
+
+const ROW_HEIGHT = 58;
+const VIEWPORT_HEIGHT = 620;
+const OVERSCAN_ROWS = 8;
+const METADATA_SCROLL_IDLE_MS = 240;
+const MAX_METADATA_PREFETCH_CONCURRENCY = 2;
+const METADATA_PREFETCH_INTERVAL_MS = 200;
 
 export const ProgressiveTrackList = ({ items }: { items: UnifiedTrack[] }) => {
   const { currentTrack, pinnedTrackIds, playTrack, queue, togglePinned } = usePlayback();
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const { prefetchTrackMetadata } = useLocalLibrary();
+  const [scrollTop, setScrollTop] = useState(0);
+  const [visibleColumnIds, setVisibleColumnIds] = useState<ColumnId[]>(loadVisibleColumns);
+  const [sort, setSort] = useState<{ column: ColumnId; direction: "asc" | "desc" }>({
+    column: "title",
+    direction: "asc",
+  });
+  const [columnMenu, setColumnMenu] = useState<{ x: number; y: number } | null>(null);
+  const columnMenuRef = useRef<HTMLDivElement | null>(null);
+  const trackTableScrollRef = useRef<HTMLDivElement | null>(null);
+  const metadataQueueRef = useRef<string[]>([]);
+  const metadataAttemptedIdsRef = useRef(new Set<string>());
+  const activeMetadataIdsRef = useRef(new Set<string>());
+  const activeMetadataPrefetchesRef = useRef(0);
+  const prefetchTrackMetadataRef = useRef(prefetchTrackMetadata);
+  const sortedItemsRef = useRef<UnifiedTrack[]>([]);
+  const scrollIdleTimerRef = useRef<number | null>(null);
+  const isScrollingRef = useRef(false);
+  const nextMetadataStartAtRef = useRef(0);
+  const metadataRateTimerRef = useRef<number | null>(null);
+  const visibleColumns = useMemo(
+    () => visibleColumnIds.map((id) => columns.find((column) => column.id === id)).filter((column): column is ColumnDefinition => Boolean(column)),
+    [visibleColumnIds],
+  );
+  const itemIdentityKey = useMemo(
+    () => `${items.length}:${items[0]?.canonicalId ?? ""}:${items[items.length - 1]?.canonicalId ?? ""}`,
+    [items],
+  );
+  const sortedItems = useMemo(() => {
+    const column = columns.find((candidate) => candidate.id === sort.column) ?? columns[0];
+    const direction = sort.direction === "asc" ? 1 : -1;
+
+    return [...items].sort((left, right) => {
+      const leftValue = column.value(left);
+      const rightValue = column.value(right);
+      const comparison =
+        typeof leftValue === "number" && typeof rightValue === "number"
+          ? leftValue - rightValue
+          : collator.compare(String(leftValue), String(rightValue));
+      return comparison * direction || collator.compare(left.track.title, right.track.title);
+    });
+  }, [items, sort]);
+  const queueItems = useMemo(() => sortedItems.map((entry) => entry.track), [sortedItems]);
+  const gridTemplateColumns = `${visibleColumns.map((column) => column.width).join(" ")} 52px`;
+  const minimumTableWidth =
+    visibleColumns.reduce((sum, column) => {
+      const pixelWidth = Number(column.width.match(/(\d+)px/)?.[1] ?? 120);
+      return sum + pixelWidth;
+    }, 52) + visibleColumns.length * 16;
+  const gridStyle = {
+    "--track-table-columns": gridTemplateColumns,
+    "--track-table-min-width": `${minimumTableWidth}px`,
+  } as CSSProperties;
+  const windowState = useMemo(() => {
+    const visibleRows = Math.ceil(VIEWPORT_HEIGHT / ROW_HEIGHT);
+    const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN_ROWS);
+    const endIndex = Math.min(sortedItems.length, startIndex + visibleRows + OVERSCAN_ROWS * 2);
+
+    return {
+      bottomSpacer: Math.max(0, (sortedItems.length - endIndex) * ROW_HEIGHT),
+      topSpacer: startIndex * ROW_HEIGHT,
+      visibleItems: sortedItems.slice(startIndex, endIndex),
+    };
+  }, [sortedItems, scrollTop]);
 
   useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [items]);
+    prefetchTrackMetadataRef.current = prefetchTrackMetadata;
+  }, [prefetchTrackMetadata]);
 
   useEffect(() => {
-    const sentinel = sentinelRef.current;
+    sortedItemsRef.current = sortedItems;
+  }, [sortedItems]);
 
-    if (!sentinel) {
+  useEffect(() => {
+    metadataQueueRef.current = [];
+  }, [itemIdentityKey]);
+
+  const drainMetadataQueue = () => {
+    if (
+      isScrollingRef.current ||
+      activeMetadataPrefetchesRef.current >= MAX_METADATA_PREFETCH_CONCURRENCY ||
+      !metadataQueueRef.current.length
+    ) {
       return;
     }
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries[0]?.isIntersecting) {
-          return;
-        }
+    const waitMs = Math.max(0, nextMetadataStartAtRef.current - performance.now());
 
-        setVisibleCount((current) => Math.min(current + PAGE_SIZE, items.length));
-      },
-      { rootMargin: "240px 0px" },
+    if (waitMs > 0) {
+      if (metadataRateTimerRef.current === null) {
+        metadataRateTimerRef.current = window.setTimeout(() => {
+          metadataRateTimerRef.current = null;
+          drainMetadataQueue();
+        }, waitMs);
+      }
+      return;
+    }
+
+    const trackId = metadataQueueRef.current.shift()!;
+    metadataAttemptedIdsRef.current.add(trackId);
+    activeMetadataIdsRef.current.add(trackId);
+    activeMetadataPrefetchesRef.current += 1;
+    nextMetadataStartAtRef.current = performance.now() + METADATA_PREFETCH_INTERVAL_MS;
+
+    void prefetchTrackMetadataRef.current(trackId).finally(() => {
+      activeMetadataIdsRef.current.delete(trackId);
+      activeMetadataPrefetchesRef.current -= 1;
+      drainMetadataQueue();
+    });
+
+    drainMetadataQueue();
+  };
+
+  const enqueueVisibleMetadata = () => {
+    const root = trackTableScrollRef.current;
+
+    if (!root) {
+      return;
+    }
+
+    const headerHeight = root.querySelector<HTMLElement>(".track-table-header")?.offsetHeight ?? 42;
+    const visibleStart = Math.max(0, root.scrollTop);
+    const visibleEnd = Math.max(visibleStart, root.scrollTop + root.clientHeight - headerHeight);
+    const startIndex = Math.max(0, Math.floor(visibleStart / ROW_HEIGHT));
+    const endIndex = Math.min(sortedItemsRef.current.length, Math.ceil(visibleEnd / ROW_HEIGHT));
+    const visibleTrackIds = sortedItemsRef.current
+      .slice(startIndex, endIndex)
+      .map((entry) => entry.track)
+      .filter(
+        (track) =>
+          !track.localOnly &&
+          track.metadataPrefetchVersion !== METADATA_PREFETCH_VERSION &&
+          !metadataAttemptedIdsRef.current.has(track.id) &&
+          !activeMetadataIdsRef.current.has(track.id) &&
+          !metadataQueueRef.current.includes(track.id),
+      )
+      .map((track) => track.id);
+
+    metadataQueueRef.current = [...visibleTrackIds, ...metadataQueueRef.current];
+    drainMetadataQueue();
+  };
+
+  useEffect(() => {
+    const timeout = globalThis.setTimeout(enqueueVisibleMetadata, 0);
+    return () => globalThis.clearTimeout(timeout);
+  }, [sortedItems]);
+
+  useEffect(
+    () => () => {
+      if (scrollIdleTimerRef.current !== null) {
+        window.clearTimeout(scrollIdleTimerRef.current);
+      }
+      if (metadataRateTimerRef.current !== null) {
+        window.clearTimeout(metadataRateTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    window.localStorage.setItem(COLUMN_STORAGE_KEY, JSON.stringify(visibleColumnIds));
+  }, [visibleColumnIds]);
+
+  useEffect(() => {
+    if (!columnMenu) {
+      return;
+    }
+
+    const close = (event: MouseEvent) => {
+      if (!columnMenuRef.current?.contains(event.target as Node)) {
+        setColumnMenu(null);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setColumnMenu(null);
+      }
+    };
+
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [columnMenu]);
+
+  const toggleColumn = (columnId: ColumnId) => {
+    setVisibleColumnIds((current) => {
+      if (current.includes(columnId)) {
+        return current.length === 1 ? current : current.filter((id) => id !== columnId);
+      }
+
+      return columns.filter((column) => current.includes(column.id) || column.id === columnId).map((column) => column.id);
+    });
+  };
+
+  const setColumnSort = (column: ColumnId) => {
+    setScrollTop(0);
+    setSort((current) =>
+      current.column === column
+        ? { column, direction: current.direction === "asc" ? "desc" : "asc" }
+        : { column, direction: "asc" },
     );
+  };
 
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [items.length]);
-
-  const visibleItems = useMemo(() => items.slice(0, visibleCount), [items, visibleCount]);
-
-  return (
-    <div className="track-table">
-      <div className="track-table-header">
-        <div>Name</div>
-        <div>Artist</div>
-        <div>Album</div>
-        <div>Source</div>
-        <div className="track-table-header-time">Time</div>
-        <div />
-      </div>
-      <div className="track-table-body">
-      {visibleItems.map((entry) => (
-        <div
-          key={entry.canonicalId}
-          className={`track-table-row track-row-progressive ${currentTrack.contentHash === entry.track.contentHash ? "track-table-row-active" : ""}`}
-          onClick={() => playTrack(entry.track, queue)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              playTrack(entry.track, queue);
-            }
-          }}
-          role="button"
-          tabIndex={0}
-        >
-          <div className="track-table-name">
-            <img alt={entry.track.album} className="track-table-artwork" src={entry.track.artworkThumbUrl || entry.track.artworkUrl} />
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">{entry.track.title}</p>
-              {entry.track.relativePath ? <p className="truncate text-xs text-[var(--theme-colors-muted)]">{entry.track.relativePath}</p> : null}
-            </div>
-          </div>
-          <div className="track-table-cell truncate">{entry.track.artist}</div>
-          <div className="track-table-cell truncate">{entry.track.album}</div>
-          <div className="track-table-cell track-table-source">
-            {entry.availability.map((availability) => {
-              const label = sourceKindLabel[availability];
-              return (
-                <Chip key={availability} color={availabilityTone[label]} size="sm" variant="soft">
-                  {label}
-                </Chip>
-              );
-            })}
-          </div>
-          <div className="track-table-time">{formatDuration(entry.track.duration)}</div>
-          <div className="track-table-actions">
-            <Button
-              isIconOnly
-              size="sm"
-              variant={pinnedTrackIds.includes(entry.track.id) ? "secondary" : "ghost"}
-              onPress={() => togglePinned(entry.track.id)}
-            >
-              <CloudDownload size={16} />
-            </Button>
+  const renderCell = (column: ColumnDefinition, entry: UnifiedTrack) => {
+    if (column.id === "title") {
+      return (
+        <div className="track-table-name">
+          <img alt="" className="track-table-artwork" src={entry.track.artworkThumbUrl || entry.track.artworkUrl} />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold">{entry.track.title}</p>
+            {entry.track.relativePath ? <p className="truncate text-xs text-[var(--theme-colors-muted)]">{entry.track.relativePath}</p> : null}
           </div>
         </div>
-      ))}
+      );
+    }
+
+    return (
+      <div className={`track-table-cell truncate ${column.align === "right" ? "track-table-cell-right" : ""}`}>
+        {column.render?.(entry) ?? column.value(entry)}
       </div>
-      {visibleCount < items.length ? <div ref={sentinelRef} className="track-list-sentinel" /> : null}
+    );
+  };
+
+  return (
+    <div className="track-table" style={gridStyle}>
+      <div
+        ref={trackTableScrollRef}
+        className="track-table-scroll"
+        onScroll={(event) => {
+          setScrollTop(event.currentTarget.scrollTop);
+          setColumnMenu(null);
+          isScrollingRef.current = true;
+
+          if (scrollIdleTimerRef.current !== null) {
+            window.clearTimeout(scrollIdleTimerRef.current);
+          }
+
+          scrollIdleTimerRef.current = window.setTimeout(() => {
+            scrollIdleTimerRef.current = null;
+            isScrollingRef.current = false;
+            enqueueVisibleMetadata();
+          }, METADATA_SCROLL_IDLE_MS);
+        }}
+      >
+        <div
+          className="track-table-header"
+          onContextMenu={(event) => {
+            event.preventDefault();
+            setColumnMenu({ x: event.clientX, y: event.clientY });
+          }}
+        >
+          {visibleColumns.map((column) => (
+            <button
+              key={column.id}
+              className={`track-table-sort ${column.align === "right" ? "track-table-sort-right" : ""}`}
+              type="button"
+              onClick={() => setColumnSort(column.id)}
+            >
+              <span>{column.label}</span>
+              {sort.column === column.id
+                ? sort.direction === "asc"
+                  ? <ChevronUp size={13} />
+                  : <ChevronDown size={13} />
+                : null}
+            </button>
+          ))}
+          <button
+            aria-label="Choose library columns"
+            className="track-table-column-trigger"
+            title="Choose columns"
+            type="button"
+            onClick={(event) => {
+              const bounds = event.currentTarget.getBoundingClientRect();
+              setColumnMenu({ x: bounds.right, y: bounds.bottom + 6 });
+            }}
+          >
+            <Settings2 size={15} />
+          </button>
+        </div>
+        <div className="track-table-body">
+        {windowState.topSpacer ? <div style={{ height: windowState.topSpacer }} /> : null}
+        {windowState.visibleItems.map((entry) => (
+          <div
+            key={entry.canonicalId}
+            className={`track-table-row track-row-progressive ${currentTrack.contentHash === entry.track.contentHash ? "track-table-row-active" : ""}`}
+            onClick={() => playTrack(entry.track, queueItems.length ? queueItems : queue)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                playTrack(entry.track, queueItems.length ? queueItems : queue);
+              }
+            }}
+            role="button"
+            tabIndex={0}
+          >
+            {visibleColumns.map((column) => (
+              <div key={column.id} className="min-w-0">
+                {renderCell(column, entry)}
+              </div>
+            ))}
+            <div className="track-table-actions">
+              <Button
+                aria-label={pinnedTrackIds.includes(entry.track.id) ? "Remove download" : "Download track"}
+                isIconOnly
+                size="sm"
+                variant={pinnedTrackIds.includes(entry.track.id) ? "secondary" : "ghost"}
+                onPress={() => togglePinned(entry.track.id)}
+              >
+                <CloudDownload size={16} />
+              </Button>
+            </div>
+          </div>
+        ))}
+        {windowState.bottomSpacer ? <div style={{ height: windowState.bottomSpacer }} /> : null}
+        </div>
+      </div>
+
+      {columnMenu ? (
+        <div
+          ref={columnMenuRef}
+          className="track-column-menu"
+          role="menu"
+          style={{
+            left: Math.min(columnMenu.x, window.innerWidth - 240),
+            top: Math.min(columnMenu.y, window.innerHeight - 430),
+          }}
+        >
+          <div className="track-column-menu-title">Library columns</div>
+          {columns.map((column) => {
+            const selected = visibleColumnIds.includes(column.id);
+            return (
+              <button
+                key={column.id}
+                className="track-column-menu-item"
+                role="menuitemcheckbox"
+                type="button"
+                aria-checked={selected}
+                onClick={() => toggleColumn(column.id)}
+              >
+                <span className="track-column-menu-check">{selected ? <Check size={14} /> : null}</span>
+                <span>{column.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 };

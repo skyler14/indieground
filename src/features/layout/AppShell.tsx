@@ -12,23 +12,65 @@ import {
   Smartphone,
   UserRound,
 } from "lucide-react";
-import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { devices, identity } from "../../domain/mock-data";
 import { demoRadioSession } from "../../transports/radio";
 import { MiniPlayer } from "../playback/components/MiniPlayer";
 import { PlayerSheet } from "../playback/components/PlayerSheet";
+import { useLibrarySearchUi } from "../library/LibrarySearchUiProvider";
 
 const navItems = [
   { to: "/", label: "Home", icon: Home },
   { to: "/library", label: "Library", icon: Library },
-  { to: "/search", label: "Search", icon: Search },
   { to: "/downloads", label: "Cache", icon: Download },
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
 export const AppShell = () => {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const routeQuery = useRouterState({ select: (state) => String(state.location.search.q ?? "") });
+  const navigate = useNavigate();
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [searchValue, setSearchValue] = useState(routeQuery);
+  const { count, error: searchError, indexing } = useLibrarySearchUi();
   const hideRightSidebar = pathname === "/downloads";
+
+  useEffect(() => {
+    setSearchValue(pathname === "/library" ? routeQuery : "");
+  }, [pathname, routeQuery]);
+
+  useEffect(() => {
+    if (pathname !== "/library") {
+      return;
+    }
+
+    const handleTypeToSearch = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isEditable =
+        target?.isContentEditable ||
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT";
+
+      if (isEditable || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+
+      if (event.key === "/") {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleTypeToSearch);
+    return () => window.removeEventListener("keydown", handleTypeToSearch);
+  }, [pathname]);
+
+  const submitSearch = (event: FormEvent) => {
+    event.preventDefault();
+    void navigate({ to: "/library", search: { q: searchValue.trim() } });
+  };
 
   return (
     <div className={`app-frame ${hideRightSidebar ? "app-frame-downloads" : ""}`}>
@@ -46,14 +88,46 @@ export const AppShell = () => {
           </div>
         </div>
 
-        <div className="top-search hidden md:flex">
+        <form className="top-search hidden md:flex" onSubmit={submitSearch}>
+          <Search aria-hidden="true" className="top-search-icon" size={18} strokeWidth={2.4} />
           <Input
+            ref={searchInputRef}
             aria-label="Search music"
             className="w-full"
-            placeholder="Search tracks, artists, rails, devices"
+            placeholder="Search songs, artists, and albums"
+            value={searchValue}
             variant="secondary"
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              setSearchValue(nextValue);
+              void navigate({ to: "/library", search: { q: nextValue }, replace: true });
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setSearchValue("");
+                void navigate({ to: "/library", search: { q: "" }, replace: true });
+                event.currentTarget.blur();
+                return;
+              }
+
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void navigate({ to: "/library", search: { q: searchValue.trim() } });
+              }
+            }}
           />
-        </div>
+          {pathname === "/library" ? (
+            <Chip
+              className="top-search-status"
+              color={searchError ? "danger" : indexing ? "warning" : "default"}
+              size="sm"
+              title={searchError || undefined}
+              variant="soft"
+            >
+              {searchError ? "Index unavailable" : indexing ? "Indexing" : `${count} ${searchValue.trim() ? "results" : "tracks"}`}
+            </Chip>
+          ) : null}
+        </form>
 
         <div className="flex items-center gap-2">
           <Button className="theme-icon-button" isIconOnly size="sm" variant="ghost">

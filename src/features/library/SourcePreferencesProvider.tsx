@@ -7,7 +7,7 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
-import type { ImportBehaviorPolicy, Source } from "../../domain/models";
+import type { ImportBehaviorPolicy, Source, Track } from "../../domain/models";
 import { useLocalLibrary } from "./LocalLibraryProvider";
 
 const STORAGE_KEY = "indieground:source-preferences";
@@ -25,10 +25,17 @@ interface SourcePreferencesContextValue {
   defaultPolicy: ImportBehaviorPolicy;
   sourcePolicies: SourcePolicyMap;
   trackPolicies: TrackPolicyMap;
+  hiddenTrackIds: string[];
+  hiddenLibraryScopes: string[];
   updateDefaultPolicy: (patch: Partial<ImportBehaviorPolicy>) => void;
   updateSourcePolicy: (sourceId: string, patch: Partial<ImportBehaviorPolicy>) => void;
   applyPolicyToTracks: (trackIds: string[], policy: ImportBehaviorPolicy) => void;
   clearTrackPolicies: (trackIds: string[]) => void;
+  setTracksLibraryVisible: (trackIds: string[], visible: boolean) => void;
+  setLibraryScopeVisible: (scope: string, visible: boolean) => void;
+  isLibraryScopeHidden: (scope: string) => boolean;
+  isTrackLibraryVisible: (track: Track) => boolean;
+  areTracksHidden: (trackIds: string[]) => boolean;
   getEffectivePolicyForSource: (sourceId: string) => ImportBehaviorPolicy;
   getEffectivePolicyForTrack: (trackId: string, sourceId: string) => ImportBehaviorPolicy;
   getPolicyPresetLabel: (policy: ImportBehaviorPolicy) => string;
@@ -90,6 +97,8 @@ export const SourcePreferencesProvider = ({ children }: PropsWithChildren) => {
   const [storedDefaultPolicy, setStoredDefaultPolicy] = useState<ImportBehaviorPolicy>(defaultPolicy);
   const [sourcePolicies, setSourcePolicies] = useState<SourcePolicyMap>({});
   const [trackPolicies, setTrackPolicies] = useState<TrackPolicyMap>({});
+  const [hiddenTrackIds, setHiddenTrackIds] = useState<string[]>([]);
+  const [hiddenLibraryScopes, setHiddenLibraryScopes] = useState<string[]>([]);
 
   useEffect(() => {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -103,6 +112,8 @@ export const SourcePreferencesProvider = ({ children }: PropsWithChildren) => {
         defaultPolicy: Partial<ImportBehaviorPolicy>;
         sourcePolicies: Record<string, Partial<ImportBehaviorPolicy>>;
         trackPolicies: Record<string, Partial<ImportBehaviorPolicy>>;
+        hiddenTrackIds: string[];
+        hiddenLibraryScopes: string[];
       }>;
 
       setStoredDefaultPolicy(normalizePolicy(parsed.defaultPolicy, defaultPolicy));
@@ -122,6 +133,10 @@ export const SourcePreferencesProvider = ({ children }: PropsWithChildren) => {
           ]),
         ),
       );
+      setHiddenTrackIds(Array.isArray(parsed.hiddenTrackIds) ? parsed.hiddenTrackIds.filter((trackId) => typeof trackId === "string") : []);
+      setHiddenLibraryScopes(
+        Array.isArray(parsed.hiddenLibraryScopes) ? parsed.hiddenLibraryScopes.filter((scope) => typeof scope === "string") : [],
+      );
     } catch {
       window.localStorage.removeItem(STORAGE_KEY);
     }
@@ -134,9 +149,11 @@ export const SourcePreferencesProvider = ({ children }: PropsWithChildren) => {
         defaultPolicy: storedDefaultPolicy,
         sourcePolicies,
         trackPolicies,
+        hiddenTrackIds,
+        hiddenLibraryScopes,
       }),
     );
-  }, [sourcePolicies, storedDefaultPolicy, trackPolicies]);
+  }, [hiddenLibraryScopes, hiddenTrackIds, sourcePolicies, storedDefaultPolicy, trackPolicies]);
 
   const updateDefaultPolicy = useCallback((patch: Partial<ImportBehaviorPolicy>) => {
     setStoredDefaultPolicy((current) => normalizePolicy(patch, current));
@@ -181,6 +198,66 @@ export const SourcePreferencesProvider = ({ children }: PropsWithChildren) => {
     });
   }, []);
 
+  const setTracksLibraryVisible = useCallback((trackIds: string[], visible: boolean) => {
+    if (!trackIds.length) {
+      return;
+    }
+
+    setHiddenTrackIds((current) => {
+      const next = new Set(current);
+
+      for (const trackId of trackIds) {
+        if (visible) {
+          next.delete(trackId);
+        } else {
+          next.add(trackId);
+        }
+      }
+
+      return [...next];
+    });
+  }, []);
+
+  const hiddenTrackIdSet = useMemo(() => new Set(hiddenTrackIds), [hiddenTrackIds]);
+  const hiddenLibraryScopeSet = useMemo(() => new Set(hiddenLibraryScopes), [hiddenLibraryScopes]);
+  const setLibraryScopeVisible = useCallback((scope: string, visible: boolean) => {
+    setHiddenLibraryScopes((current) => {
+      const next = new Set(current);
+
+      if (visible) {
+        next.delete(scope);
+      } else {
+        next.add(scope);
+      }
+
+      return [...next];
+    });
+  }, []);
+  const isLibraryScopeHidden = useCallback((scope: string) => hiddenLibraryScopeSet.has(scope), [hiddenLibraryScopeSet]);
+  const isTrackLibraryVisible = useCallback(
+    (track: Track) => {
+      if (hiddenTrackIdSet.has(track.id) || hiddenLibraryScopeSet.has(`source:${track.sourceId}`)) {
+        return false;
+      }
+
+      const relativePath = track.relativePath ?? "";
+      const pathParts = relativePath.split("/").filter(Boolean);
+
+      for (let index = 1; index < pathParts.length; index += 1) {
+        if (hiddenLibraryScopeSet.has(`path:${track.sourceId}:${pathParts.slice(0, index).join("/")}`)) {
+          return false;
+        }
+      }
+
+      return true;
+    },
+    [hiddenLibraryScopeSet, hiddenTrackIdSet],
+  );
+  const areTracksHidden = useCallback(
+    (trackIds: string[]) => Boolean(trackIds.length) && trackIds.every((trackId) => hiddenTrackIdSet.has(trackId)),
+    [hiddenTrackIdSet],
+  );
+
   const getEffectivePolicyForSource = useCallback(
     (sourceId: string) => sourcePolicies[sourceId] ?? storedDefaultPolicy,
     [sourcePolicies, storedDefaultPolicy],
@@ -196,10 +273,17 @@ export const SourcePreferencesProvider = ({ children }: PropsWithChildren) => {
       defaultPolicy: storedDefaultPolicy,
       sourcePolicies,
       trackPolicies,
+      hiddenTrackIds,
+      hiddenLibraryScopes,
       updateDefaultPolicy,
       updateSourcePolicy,
       applyPolicyToTracks,
       clearTrackPolicies,
+      setTracksLibraryVisible,
+      setLibraryScopeVisible,
+      isLibraryScopeHidden,
+      isTrackLibraryVisible,
+      areTracksHidden,
       getEffectivePolicyForSource,
       getEffectivePolicyForTrack,
       getPolicyPresetLabel: presetLabel,
@@ -207,9 +291,16 @@ export const SourcePreferencesProvider = ({ children }: PropsWithChildren) => {
     }),
     [
       applyPolicyToTracks,
+      areTracksHidden,
       clearTrackPolicies,
       getEffectivePolicyForSource,
       getEffectivePolicyForTrack,
+      hiddenLibraryScopes,
+      hiddenTrackIds,
+      isLibraryScopeHidden,
+      isTrackLibraryVisible,
+      setLibraryScopeVisible,
+      setTracksLibraryVisible,
       sourcePolicies,
       storedDefaultPolicy,
       trackPolicies,

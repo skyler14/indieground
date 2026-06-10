@@ -1,5 +1,6 @@
 import { Button, Card, Chip, Input } from "@heroui/react";
 import {
+  AlertTriangle,
   CloudDownload,
   FolderPlus,
   HardDriveDownload,
@@ -10,16 +11,21 @@ import {
   Server,
   Settings2,
   ShieldCheck,
+  X,
   UserRound,
   Wifi,
 } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { sourceKindLabel } from "../domain/library";
 import { playlists } from "../domain/mock-data";
-import type { ImportBehaviorPolicy, UnifiedTrack } from "../domain/models";
+import type { ImportBehaviorPolicy, Source, UnifiedTrack } from "../domain/models";
 import { HierarchyTrackTable } from "../features/library/HierarchyTrackTable";
+import { useLibrarySearch } from "../features/library/useLibrarySearch";
+import { useLibrarySearchUi } from "../features/library/LibrarySearchUiProvider";
 import { ImportControls } from "../features/library/ImportControls";
 import { useLocalLibrary } from "../features/library/LocalLibraryProvider";
+import type { SourcePlaybackIssue } from "../features/library/local-library";
 import { ProgressiveTrackList } from "../features/library/ProgressiveTrackList";
 import { policyPresets, useSourcePreferences } from "../features/library/SourcePreferencesProvider";
 import { usePlayback } from "../features/playback/PlaybackProvider";
@@ -62,6 +68,11 @@ const formatMegabytes = (megabytes: number | null | undefined) => {
 
   return `${safeValue.toFixed(1)} MB`;
 };
+
+const encodePathSegments = (relativePath: string) => relativePath.split("/").filter(Boolean).map((segment) => encodeURIComponent(segment)).join("/");
+
+const buildSourceCandidateUrl = (streamBaseUrl: string, relativePath: string) =>
+  new URL(encodePathSegments(relativePath), streamBaseUrl.endsWith("/") ? streamBaseUrl : `${streamBaseUrl}/`).toString();
 
 const formatUnitValue = (valueMb: number, unit: StorageUnit) => {
   const safeValue = Number.isFinite(valueMb) ? valueMb : 0;
@@ -364,7 +375,24 @@ export const HomePage = () => {
 };
 
 export const LibraryPage = () => {
-  const { importedTracks, unifiedTracks } = useLocalLibrary();
+  const { q } = useSearch({ from: "/library" });
+  const { importedTracks, sources, unifiedTracks } = useLocalLibrary();
+  const { setStatus: setSearchStatus } = useLibrarySearchUi();
+  const { isTrackLibraryVisible } = useSourcePreferences();
+  const visibleTracks = useMemo(
+    () => unifiedTracks.filter((entry) => isTrackLibraryVisible(entry.track)),
+    [isTrackLibraryVisible, unifiedTracks],
+  );
+  const { error: searchError, isIndexing, results } = useLibrarySearch(visibleTracks, sources, q);
+  const filteredTracks = q.trim() ? results : visibleTracks;
+
+  useEffect(() => {
+    setSearchStatus({
+      count: q.trim() ? results.length : visibleTracks.length,
+      error: searchError,
+      indexing: isIndexing,
+    });
+  }, [isIndexing, q, results.length, searchError, setSearchStatus, visibleTracks.length]);
 
   return (
     <div className="page-stack">
@@ -380,63 +408,175 @@ export const LibraryPage = () => {
         </div>
       </section>
 
-      <ProgressiveTrackList items={unifiedTracks} />
+      <ProgressiveTrackList items={filteredTracks} />
     </div>
   );
 };
 
 export const SearchPage = () => {
-  const [value, setValue] = useState("");
-  const { unifiedTracks } = useLocalLibrary();
-  const deferredValue = useDeferredValue(value);
-  const searchIndex = useMemo(
-    () =>
-      unifiedTracks.map((entry) => ({
-        entry,
-        haystack: [entry.track.title, entry.track.artist, entry.track.album, entry.track.relativePath ?? ""]
-          .join(" ")
-          .toLowerCase(),
-      })),
-    [unifiedTracks],
-  );
-  const filtered = useMemo(() => {
-    if (!deferredValue.trim()) {
-      return unifiedTracks;
+  const { q } = useSearch({ from: "/search" });
+  const navigate = useNavigate({ from: "/search" });
+
+  useEffect(() => {
+    void navigate({ to: "/library", search: { q }, replace: true });
+  }, [navigate, q]);
+
+  return null;
+};
+
+const testAudioUrl = (url: string) =>
+  new Promise<void>((resolve, reject) => {
+    const audio = document.createElement("audio");
+    const timeout = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("Timed out while checking the audio URL."));
+    }, 8000);
+    const cleanup = () => {
+      window.clearTimeout(timeout);
+      audio.removeAttribute("src");
+      audio.load();
+    };
+
+    audio.preload = "metadata";
+    audio.onloadedmetadata = () => {
+      cleanup();
+      resolve();
+    };
+    audio.onerror = () => {
+      cleanup();
+      reject(new Error("The browser could not load that audio URL."));
+    };
+    audio.src = url;
+  });
+
+const SourceRepairPanel = ({
+  issue,
+  onClose,
+  onSaveLocal,
+  onSave,
+  source,
+}: {
+  issue?: SourcePlaybackIssue;
+  onClose: () => void;
+  onSaveLocal: (streamBaseUrl: string) => Promise<void>;
+  onSave: (streamBaseUrl: string) => Promise<void>;
+  source?: Source;
+}) => {
+  const [value, setValue] = useState(source?.streamBaseUrl || source?.location || "");
+  const [status, setStatus] = useState<string | null>(null);
+  const [isTesting, setIsTesting] = useState(false);
+  const candidateUrl = useMemo(() => {
+    if (!issue?.relativePath || !value.trim()) {
+      return "";
     }
 
-    const query = deferredValue.toLowerCase();
-    return searchIndex.filter(({ haystack }) => haystack.includes(query)).map(({ entry }) => entry);
-  }, [deferredValue, searchIndex, unifiedTracks]);
+    try {
+      return buildSourceCandidateUrl(value.trim(), issue.relativePath);
+    } catch {
+      return "";
+    }
+  }, [issue?.relativePath, value]);
+
+  useEffect(() => {
+    setValue(source?.streamBaseUrl || source?.location || "");
+    setStatus(null);
+  }, [source?.id, source?.location, source?.streamBaseUrl]);
+
+  if (!source || !issue) {
+    return null;
+  }
+
+  const testAndSave = async () => {
+    if (!candidateUrl) {
+      setStatus("Enter a valid stream root URL.");
+      return;
+    }
+
+    setIsTesting(true);
+    setStatus(null);
+
+    try {
+      await testAudioUrl(candidateUrl);
+      await onSave(value.trim());
+      setStatus("Pattern saved for this source.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Audio URL check failed.");
+    } finally {
+      setIsTesting(false);
+    }
+  };
+
+  const saveLocal = async () => {
+    if (!candidateUrl) {
+      setStatus("Enter a valid stream root URL.");
+      return;
+    }
+
+    await onSaveLocal(value.trim());
+    setStatus("Saved for this track only.");
+  };
 
   return (
-    <div className="page-stack">
-      <section className="page-head">
+    <section className="source-repair-panel">
+      <div className="source-repair-head">
         <div>
-          <p className="eyebrow">Search</p>
-          <h1 className="page-title">Fast local filtering across imported tracks and the rest of the unified library.</h1>
+          <p className="eyebrow">Source URL repair</p>
+          <h2 className="text-xl font-semibold">{source.name}</h2>
         </div>
-      </section>
-
-      <div className="glass-panel">
-        <div className="mb-5 flex items-center gap-3">
-          <Search className="text-[var(--theme-colors-muted)]" size={18} />
+        <button className="library-table-icon-button" onClick={onClose} type="button">
+          <X size={15} />
+        </button>
+      </div>
+      <div className="source-repair-grid">
+        <label className="import-mode-field">
+          <span className="import-mode-label">Manifest URL</span>
+          <Input aria-label="Manifest URL" readOnly value={source.location} variant="secondary" />
+        </label>
+        <label className="import-mode-field">
+          <span className="import-mode-label">Stream root URL</span>
           <Input
-            aria-label="Search current source"
-            className="w-full"
-            placeholder="Search the unified library"
+            aria-label="Stream root URL"
+            placeholder="https://151.80.40.155/tlmc/"
             value={value}
             variant="secondary"
             onChange={(event) => setValue(event.target.value)}
           />
-        </div>
-        <ProgressiveTrackList items={filtered} />
+        </label>
       </div>
-    </div>
+      <div className="source-repair-detail">
+        <p>Failed URL: {issue.failedUrl}</p>
+        {candidateUrl ? <p>Candidate URL: {candidateUrl}</p> : null}
+        {source.streamBaseUrls?.length ? <p>Known roots: {source.streamBaseUrls.join(" · ")}</p> : null}
+        <p>{issue.message}</p>
+      </div>
+      <div className="source-repair-actions">
+        <Button isDisabled={isTesting} variant="secondary" onPress={() => void testAndSave()}>
+          {isTesting ? "Checking..." : "Check and apply to source"}
+        </Button>
+        <Button variant="ghost" onPress={() => void saveLocal()}>
+          Save for this track
+        </Button>
+        <Button variant="ghost" onPress={() => void onSave(value.trim())}>
+          Apply to source without checking
+        </Button>
+      </div>
+      {status ? <p className="source-repair-status">{status}</p> : null}
+    </section>
   );
 };
 
 export const DownloadsPage = () => {
-  const { importedStorageMb, importedTracks, sources, unifiedTracks } = useLocalLibrary();
+  const {
+    bindTrackStreamBase,
+    clearSourcePlaybackIssue,
+    importedStorageMb,
+    importedTracks,
+    registeredSources,
+    sources,
+    sourceIssues,
+    unifiedTracks,
+    updateRegisteredSourceStreamBase,
+  } = useLocalLibrary();
   const { cacheBudgetMb, pinnedTrackIds, setCacheBudgetMb } = usePlayback();
   const {
     applyPolicyToTracks,
@@ -449,21 +589,32 @@ export const DownloadsPage = () => {
     updateSourcePolicy,
   } = useSourcePreferences();
   const [selectedTrackIds, setSelectedTrackIds] = useState<string[]>([]);
+  const [repairSourceId, setRepairSourceId] = useState<string | null>(null);
   const [policyMenuOpen, setPolicyMenuOpen] = useState(false);
   const policyMenuRef = useRef<HTMLDivElement | null>(null);
 
   const cachedPlaybackMb = 0;
+  const registeredSourceIds = useMemo(() => new Set(registeredSources.map((source) => source.id)), [registeredSources]);
   const localSources = useMemo(
-    () => sources.filter((source) => source.kind === "local-import" || source.kind === "user-remote"),
-    [sources],
+    () => sources.filter((source) => source.kind !== "public-manifest" || registeredSourceIds.has(source.id)),
+    [registeredSourceIds, sources],
   );
   const groupedLibraryItems = useMemo(() => {
     const sourceKindMap = new Map(sources.map((source) => [source.id, source.kind]));
     return unifiedTracks.filter((entry) => {
       const sourceKind = sourceKindMap.get(entry.track.sourceId);
-      return sourceKind && sourceKind !== "public-manifest";
+      return sourceKind && (sourceKind !== "public-manifest" || registeredSourceIds.has(entry.track.sourceId));
     });
-  }, [sources, unifiedTracks]);
+  }, [registeredSourceIds, sources, unifiedTracks]);
+  const sourceIssueIds = useMemo(() => sourceIssues.map((issue) => issue.sourceId), [sourceIssues]);
+  const activeRepairIssue = useMemo(
+    () => sourceIssues.find((issue) => issue.sourceId === repairSourceId),
+    [repairSourceId, sourceIssues],
+  );
+  const activeRepairSource = useMemo(
+    () => sources.find((source) => source.id === activeRepairIssue?.sourceId),
+    [activeRepairIssue?.sourceId, sources],
+  );
 
   useEffect(() => {
     if (!policyMenuOpen) {
@@ -519,6 +670,32 @@ export const DownloadsPage = () => {
           <div className="pb-4">
             <ImportControls compact />
           </div>
+          {activeRepairIssue ? (
+            <div className="pb-4">
+              <SourceRepairPanel
+                issue={activeRepairIssue}
+                source={activeRepairSource}
+                onClose={() => setRepairSourceId(null)}
+                onSaveLocal={async (streamBaseUrl) => {
+                  if (!activeRepairIssue) {
+                    return;
+                  }
+
+                  await bindTrackStreamBase({ trackId: activeRepairIssue.trackId, streamBaseUrl });
+                  setRepairSourceId(null);
+                }}
+                onSave={async (streamBaseUrl) => {
+                  if (!activeRepairIssue) {
+                    return;
+                  }
+
+                  await updateRegisteredSourceStreamBase({ sourceId: activeRepairIssue.sourceId, streamBaseUrl });
+                  await clearSourcePlaybackIssue(activeRepairIssue.sourceId);
+                  setRepairSourceId(null);
+                }}
+              />
+            </div>
+          ) : null}
           <div className="flex w-full items-start justify-between gap-4 pb-3">
               <div>
                 <h2 className="text-xl font-semibold">Imported media</h2>
@@ -601,7 +778,9 @@ export const DownloadsPage = () => {
             <HierarchyTrackTable
               items={groupedLibraryItems}
               selectedTrackIds={selectedTrackIds}
+              sourceIssueIds={sourceIssueIds}
               onOpenPolicyMenu={() => setPolicyMenuOpen(true)}
+              onOpenSourceIssue={setRepairSourceId}
               onSelectionChange={setSelectedTrackIds}
             />
           </div>

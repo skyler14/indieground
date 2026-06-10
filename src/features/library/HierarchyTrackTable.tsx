@@ -1,5 +1,5 @@
 import { Chip } from "@heroui/react";
-import { ChevronDown, ChevronRight, CloudDownload, Settings2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, CloudDownload, Eye, EyeOff, Settings2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ImportBehaviorPolicy, UnifiedTrack } from "../../domain/models";
 import { policyPresets, useSourcePreferences } from "./SourcePreferencesProvider";
@@ -19,14 +19,17 @@ interface LibraryVisibleRow {
   open?: boolean;
   entry?: UnifiedTrack;
   sourceId?: string;
+  visibilityScope?: string;
   descendantTrackIds: string[];
 }
 
 interface HierarchyTrackTableProps {
   items: UnifiedTrack[];
   selectedTrackIds?: string[];
+  sourceIssueIds?: string[];
   onSelectionChange?: (trackIds: string[]) => void;
   onOpenPolicyMenu?: () => void;
+  onOpenSourceIssue?: (sourceId: string) => void;
 }
 
 const formatMegabytes = (megabytes: number | null | undefined) => {
@@ -39,12 +42,26 @@ const formatMegabytes = (megabytes: number | null | undefined) => {
   return `${safeValue.toFixed(1)} MB`;
 };
 
+const ROW_HEIGHT = 48;
+const VIEWPORT_HEIGHT = 640;
+const OVERSCAN_ROWS = 10;
+
 const getSourceLabel = (entry: UnifiedTrack) => entry.track.relativePath?.split("/")[0] || "Imported From This Device";
 
-const getRelativeSegments = (entry: UnifiedTrack) => {
+const getRelativeSegments = (
+  entry: UnifiedTrack,
+  sourceMap: ReadonlyMap<string, { groupLabel?: string; kind: string; name: string }>,
+) => {
   const relativePath = entry.track.relativePath ?? entry.track.fileName ?? entry.track.title;
   const parts = relativePath.split("/").filter(Boolean);
-  return parts.length <= 1 ? [] : parts.slice(1, -1);
+  const folderParts = parts.length <= 1 ? [] : parts.slice(0, -1);
+  const sourceKind = sourceMap.get(entry.track.sourceId)?.kind;
+
+  if (sourceKind === "local-import" && folderParts.length > 1) {
+    return folderParts.slice(1);
+  }
+
+  return folderParts;
 };
 
 const buildSourceGroups = (
@@ -80,12 +97,16 @@ const buildSourceGroups = (
     .sort((left, right) => left.label.localeCompare(right.label));
 };
 
-const buildChildBuckets = (tracks: UnifiedTrack[], pathDepth: number) => {
+const buildChildBuckets = (
+  tracks: UnifiedTrack[],
+  pathDepth: number,
+  sourceMap: ReadonlyMap<string, { groupLabel?: string; kind: string; name: string }>,
+) => {
   const folders = new Map<string, UnifiedTrack[]>();
   const directTracks: UnifiedTrack[] = [];
 
   for (const entry of tracks) {
-    const segment = getRelativeSegments(entry)[pathDepth];
+    const segment = getRelativeSegments(entry, sourceMap)[pathDepth];
 
     if (!segment) {
       directTracks.push(entry);
@@ -120,8 +141,10 @@ const projectFolderRows = (
   folderLabel: string,
   depth: number,
   pathDepth: number,
+  pathSegments: string[],
   sourceId: string,
   openKeys: ReadonlySet<string>,
+  sourceMap: ReadonlyMap<string, { groupLabel?: string; kind: string; name: string }>,
 ) => {
   const open = openKeys.has(folderKey);
   rows.push({
@@ -134,6 +157,7 @@ const projectFolderRows = (
     expandable: true,
     open,
     sourceId,
+    visibilityScope: `path:${sourceId}:${pathSegments.join("/")}`,
     descendantTrackIds: tracks.map((entry) => entry.track.id),
   });
 
@@ -141,10 +165,21 @@ const projectFolderRows = (
     return;
   }
 
-  const { directTracks, folders } = buildChildBuckets(tracks, pathDepth + 1);
+  const { directTracks, folders } = buildChildBuckets(tracks, pathDepth + 1, sourceMap);
 
   for (const folder of folders) {
-    projectFolderRows(rows, folder.tracks, `${folderKey}/${folder.label}`, folder.label, depth + 1, pathDepth + 1, sourceId, openKeys);
+    projectFolderRows(
+      rows,
+      folder.tracks,
+      `${folderKey}/${folder.label}`,
+      folder.label,
+      depth + 1,
+      pathDepth + 1,
+      [...pathSegments, folder.label],
+      sourceId,
+      openKeys,
+      sourceMap,
+    );
   }
 
   for (const entry of directTracks) {
@@ -158,12 +193,17 @@ const projectFolderRows = (
       expandable: false,
       entry,
       sourceId: entry.track.sourceId,
+      visibilityScope: `track:${entry.track.id}`,
       descendantTrackIds: [entry.track.id],
     });
   }
 };
 
-const projectVisibleRows = (items: UnifiedTrack[], openKeys: ReadonlySet<string>, sourceMap: ReadonlyMap<string, { name: string; kind: string }>) => {
+const projectVisibleRows = (
+  items: UnifiedTrack[],
+  openKeys: ReadonlySet<string>,
+  sourceMap: ReadonlyMap<string, { groupLabel?: string; kind: string; name: string }>,
+) => {
   const rows: LibraryVisibleRow[] = [];
   const sources = buildSourceGroups(items, sourceMap);
 
@@ -179,6 +219,7 @@ const projectVisibleRows = (items: UnifiedTrack[], openKeys: ReadonlySet<string>
       expandable: true,
       open,
       sourceId: source.sourceId,
+      visibilityScope: `source:${source.sourceId}`,
       descendantTrackIds: source.tracks.map((entry) => entry.track.id),
     });
 
@@ -186,10 +227,10 @@ const projectVisibleRows = (items: UnifiedTrack[], openKeys: ReadonlySet<string>
       continue;
     }
 
-    const { directTracks, folders } = buildChildBuckets(source.tracks, 0);
+    const { directTracks, folders } = buildChildBuckets(source.tracks, 0, sourceMap);
 
     for (const folder of folders) {
-      projectFolderRows(rows, folder.tracks, `${source.key}/${folder.label}`, folder.label, 1, 0, source.sourceId, openKeys);
+      projectFolderRows(rows, folder.tracks, `${source.key}/${folder.label}`, folder.label, 1, 0, [folder.label], source.sourceId, openKeys, sourceMap);
     }
 
     for (const entry of directTracks) {
@@ -203,6 +244,7 @@ const projectVisibleRows = (items: UnifiedTrack[], openKeys: ReadonlySet<string>
         expandable: false,
         entry,
         sourceId: entry.track.sourceId,
+        visibilityScope: `track:${entry.track.id}`,
         descendantTrackIds: [entry.track.id],
       });
     }
@@ -238,9 +280,11 @@ const policyChipColor = (policy: ImportBehaviorPolicy) => {
 
 export const HierarchyTrackTable = ({
   items,
+  sourceIssueIds = [],
   selectedTrackIds = [],
   onSelectionChange,
   onOpenPolicyMenu,
+  onOpenSourceIssue,
 }: HierarchyTrackTableProps) => {
   const { registeredSources, removeRegisteredSource, sources, updateRegisteredSource } = useLocalLibrary();
   const { pinnedTrackIds, playTrack, queue, setPinnedTracks, togglePinned } = usePlayback();
@@ -248,6 +292,10 @@ export const HierarchyTrackTable = ({
     getEffectivePolicyForSource,
     getEffectivePolicyForTrack,
     getPolicyPresetLabel,
+    areTracksHidden,
+    isLibraryScopeHidden,
+    setLibraryScopeVisible,
+    setTracksLibraryVisible,
     updateSourcePolicy,
     applyPolicyToTracks,
   } = useSourcePreferences();
@@ -257,7 +305,9 @@ export const HierarchyTrackTable = ({
   );
   const sourceKeys = useMemo(() => buildSourceGroups(items, sourceMap).map((source) => source.key), [items, sourceMap]);
   const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set(sourceKeys));
+  const [scrollTop, setScrollTop] = useState(0);
   const selectedTrackIdSet = useMemo(() => new Set(selectedTrackIds), [selectedTrackIds]);
+  const sourceIssueIdSet = useMemo(() => new Set(sourceIssueIds), [sourceIssueIds]);
   const [openBranchMenuKey, setOpenBranchMenuKey] = useState<string | null>(null);
   const branchMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -276,6 +326,17 @@ export const HierarchyTrackTable = ({
   }, [sourceKeys]);
 
   const visibleRows = useMemo(() => projectVisibleRows(items, openKeys, sourceMap), [items, openKeys, sourceMap]);
+  const windowState = useMemo(() => {
+    const visibleRowCount = Math.ceil(VIEWPORT_HEIGHT / ROW_HEIGHT);
+    const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN_ROWS);
+    const endIndex = Math.min(visibleRows.length, startIndex + visibleRowCount + OVERSCAN_ROWS * 2);
+
+    return {
+      bottomSpacer: Math.max(0, (visibleRows.length - endIndex) * ROW_HEIGHT),
+      rows: visibleRows.slice(startIndex, endIndex),
+      topSpacer: startIndex * ROW_HEIGHT,
+    };
+  }, [scrollTop, visibleRows]);
 
   useEffect(() => {
     if (!openBranchMenuKey) {
@@ -373,7 +434,7 @@ export const HierarchyTrackTable = ({
   if (!visibleRows.length) {
     return (
       <div className="rounded-[20px] bg-[var(--theme-colors-glass)] px-4 py-6 text-sm text-[var(--theme-colors-muted)]">
-        No imported media yet. Add songs or a folder to build a source-organized tree.
+        No indexed media yet. Add songs, a folder, or a manifest URL to build a source-organized tree.
       </div>
     );
   }
@@ -400,13 +461,15 @@ export const HierarchyTrackTable = ({
         <div>Size</div>
         <div>Actions</div>
       </div>
-      <div className="library-table-body">
-        {visibleRows.map((row) => {
+      <div className="library-table-body" onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}>
+        {windowState.topSpacer ? <div className="library-table-spacer" style={{ height: windowState.topSpacer }} /> : null}
+        {windowState.rows.map((row) => {
           const currentPolicy =
             row.kind === "track" && row.entry
               ? getEffectivePolicyForTrack(row.entry.track.id, row.entry.track.sourceId)
               : getEffectivePolicyForSource(row.sourceId ?? "");
           const selection = selectionState(row.descendantTrackIds, selectedTrackIdSet);
+          const rowHidden = row.visibilityScope ? isLibraryScopeHidden(row.visibilityScope) : areTracksHidden(row.descendantTrackIds);
 
           if (row.kind === "track" && row.entry) {
             return (
@@ -436,6 +499,14 @@ export const HierarchyTrackTable = ({
                   <div className="library-table-size">{row.sizeLabel}</div>
                 </button>
                 <div className="library-table-actions">
+                  <button
+                    aria-label={rowHidden ? "Show in library" : "Hide from library"}
+                    className={`library-table-icon-button ${rowHidden ? "library-table-icon-button-active" : ""}`}
+                    type="button"
+                    onClick={() => setTracksLibraryVisible(row.descendantTrackIds, rowHidden)}
+                  >
+                    {rowHidden ? <Eye size={15} /> : <EyeOff size={15} />}
+                  </button>
                   <button
                     aria-label={pinnedTrackIds.includes(row.entry.track.id) ? "Remove forced download" : "Force download"}
                     className={`library-table-icon-button ${pinnedTrackIds.includes(row.entry.track.id) ? "library-table-icon-button-active" : ""}`}
@@ -502,6 +573,16 @@ export const HierarchyTrackTable = ({
                 <div className="library-table-size">{row.sizeLabel}</div>
               </button>
               <div ref={openBranchMenuKey === row.key ? branchMenuRef : undefined} className="library-table-actions">
+                {row.kind === "source" && row.sourceId && sourceIssueIdSet.has(row.sourceId) ? (
+                  <button
+                    aria-label="Repair source URL"
+                    className="library-table-icon-button library-table-icon-button-warning"
+                    type="button"
+                    onClick={() => onOpenSourceIssue?.(row.sourceId!)}
+                  >
+                    <AlertTriangle size={15} />
+                  </button>
+                ) : null}
                 <button
                   aria-label={`Open ${row.kind} actions`}
                   className={`library-table-icon-button ${openBranchMenuKey === row.key ? "library-table-icon-button-active" : ""}`}
@@ -527,6 +608,18 @@ export const HierarchyTrackTable = ({
                     <button className="library-row-menu-item" type="button" onClick={() => applyBranchPreset(row, "stream-only")}>
                       Prefer sync / stream
                     </button>
+                    <button
+                      className="library-row-menu-item"
+                      type="button"
+                      onClick={() => {
+                        if (row.visibilityScope) {
+                          setLibraryScopeVisible(row.visibilityScope, rowHidden);
+                        }
+                        setOpenBranchMenuKey(null);
+                      }}
+                    >
+                      {rowHidden ? "Show in library" : "Hide from library"}
+                    </button>
                     {row.kind === "source" ? (
                       <>
                         <button className="library-row-menu-item" type="button" onClick={() => void renameSource(row)}>
@@ -543,6 +636,7 @@ export const HierarchyTrackTable = ({
             </div>
           );
         })}
+        {windowState.bottomSpacer ? <div className="library-table-spacer" style={{ height: windowState.bottomSpacer }} /> : null}
       </div>
     </div>
   );

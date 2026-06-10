@@ -3,7 +3,7 @@ let activeObjectUrl: string | null = null;
 
 const createSharedAudio = () => {
   const audio = new Audio();
-  audio.preload = "metadata";
+  audio.preload = "auto";
   return audio;
 };
 

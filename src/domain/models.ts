@@ -29,6 +29,7 @@ export type RepeatMode = "off" | "all" | "one" | "infinite";
 export type LoopAnalysisFormat = "spotify-audio-analysis" | "indie-fast-v1";
 export type ArtworkSourceKind = "generated" | "embedded" | "sidecar" | "remote-thumbnail";
 export type StreamResolverKind = "youtube";
+export type MetadataPrefetchStatus = "complete" | "partial" | "failed" | "unsupported";
 
 export interface ArtworkTheme {
   accent: string;
@@ -68,6 +69,17 @@ export interface Track {
   sourceId: string;
   contentHash?: string;
   year?: number;
+  albumArtist?: string;
+  genres?: string[];
+  composer?: string;
+  trackNumber?: number;
+  discNumber?: number;
+  bpm?: number;
+  bitrateKbps?: number;
+  sampleRateHz?: number;
+  metadataPrefetchVersion?: number;
+  metadataPrefetchStatus?: MetadataPrefetchStatus;
+  metadataPrefetchedAt?: string;
   tags?: string[];
   byteSizeMb?: number;
   mimeType?: string;
@@ -138,6 +150,8 @@ export interface Source {
   kind: SourceKind;
   connectionMode: SourceConnectionMode;
   location: string;
+  streamBaseUrl?: string;
+  streamBaseUrls?: string[];
   online: boolean;
   priority: number;
 }
