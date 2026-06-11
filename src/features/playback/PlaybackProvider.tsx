@@ -9,11 +9,11 @@ import {
 } from "react";
 import { playbackSession, tracks } from "../../domain/mock-data";
 import { sourceOriginLabel } from "../../domain/library";
-import type { RepeatMode, SourceKind, Track, TrackLoopAnalysis } from "../../domain/models";
+import type { InfiniteJukeboxSettings, RepeatMode, SourceKind, Track, TrackLoopAnalysis } from "../../domain/models";
 import { appTheme } from "../../theme/app-theme";
 import { useLocalLibrary } from "../library/LocalLibraryProvider";
 import { ensureTrackLoopAnalysis } from "./infinite-jukebox/analysis-store";
-import { InfiniteBeatPlanner } from "./infinite-jukebox/runner";
+import { DEFAULT_INFINITE_JUKEBOX_SETTINGS, InfiniteBeatPlanner } from "./infinite-jukebox/runner";
 import { getPlaybackAudio, syncResolvedObjectUrl } from "./playback-engine";
 import { bindSystemMediaSessionControls, syncSystemMediaSession } from "./system-media-session";
 
@@ -38,6 +38,7 @@ interface PlaybackContextValue {
   sourceStatus: string;
   infiniteLoopAvailability: InfiniteLoopAvailability;
   infiniteLoopAnalysis: TrackLoopAnalysis | null;
+  infiniteJukeboxSettings: InfiniteJukeboxSettings;
   volume: number;
   isMuted: boolean;
   playTrack: (track: Track, queue?: Track[]) => void;
@@ -55,6 +56,7 @@ interface PlaybackContextValue {
   toggleShuffle: () => void;
   setBackdropMode: (mode: BackdropMode) => void;
   setCacheBudgetMb: (value: number) => void;
+  setInfiniteJukeboxSettings: (updates: Partial<InfiniteJukeboxSettings>) => void;
   setVolume: (value: number) => void;
   adjustVolume: (delta: number) => void;
   toggleMute: () => void;
@@ -127,6 +129,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
   const [pinnedTrackIds, setPinnedTrackIds] = useState<string[]>(["cache-signal-06"]);
   const [infiniteLoopAvailability, setInfiniteLoopAvailability] = useState<InfiniteLoopAvailability>("idle");
   const [infiniteLoopAnalysis, setInfiniteLoopAnalysis] = useState<TrackLoopAnalysis | null>(null);
+  const [infiniteJukeboxSettings, setInfiniteJukeboxSettingsState] = useState<InfiniteJukeboxSettings>(DEFAULT_INFINITE_JUKEBOX_SETTINGS);
   const [volume, setVolumeState] = useState(0.72);
   const [isMuted, setIsMuted] = useState(false);
   const lastAudibleVolumeRef = useRef(0.72);
@@ -209,6 +212,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
           backdropMode: BackdropMode;
           cacheBudgetMb: number;
           pinnedTrackIds: string[];
+          infiniteJukeboxSettings: Partial<InfiniteJukeboxSettings>;
           volume: number;
           isMuted: boolean;
         }>;
@@ -219,6 +223,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
         setBackdropMode(parsed.backdropMode ?? "artwork");
         setCacheBudgetMb(parsed.cacheBudgetMb ?? 1024);
         setPinnedTrackIds(parsed.pinnedTrackIds ?? ["cache-signal-06"]);
+        setInfiniteJukeboxSettingsState({ ...DEFAULT_INFINITE_JUKEBOX_SETTINGS, ...parsed.infiniteJukeboxSettings });
         const restoredVolume = typeof parsed.volume === "number" ? clamp(parsed.volume, 0, 1) : 0.72;
         setVolumeState(restoredVolume);
         lastAudibleVolumeRef.current = restoredVolume > 0 ? restoredVolume : 0.72;
@@ -491,7 +496,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
           return;
         }
 
-        const planner = new InfiniteBeatPlanner(analysis);
+        const planner = new InfiniteBeatPlanner(analysis, infiniteJukeboxSettings);
         planner.syncToTime(audioRef.current?.currentTime ?? 0);
         infiniteLoopPlannerRef.current = planner;
         setInfiniteLoopAnalysis(analysis);
@@ -514,9 +519,14 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
     currentTrack.localOnly,
     currentTrack.streamUrl,
     repeatMode,
+    infiniteJukeboxSettings,
     resolveTrackBlob,
     resolveTrackStreamCandidates,
   ]);
+
+  useEffect(() => {
+    infiniteLoopPlannerRef.current?.updateSettings(infiniteJukeboxSettings);
+  }, [infiniteJukeboxSettings]);
 
   useEffect(() => {
     if (repeatMode !== "infinite" || infiniteLoopAvailability !== "ready") {
@@ -606,12 +616,13 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
       backdropMode,
       cacheBudgetMb,
       pinnedTrackIds,
+      infiniteJukeboxSettings,
       volume,
       isMuted,
     });
 
     window.localStorage.setItem(STORAGE_KEY, payload);
-  }, [backdropMode, cacheBudgetMb, explicitQueueTrackIds, isMuted, pinnedTrackIds, progressMs, queue, queueIndex, repeatMode, shuffleEnabled, volume]);
+  }, [backdropMode, cacheBudgetMb, explicitQueueTrackIds, infiniteJukeboxSettings, isMuted, pinnedTrackIds, progressMs, queue, queueIndex, repeatMode, shuffleEnabled, volume]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -799,6 +810,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
       sourceStatus,
       infiniteLoopAvailability,
       infiniteLoopAnalysis,
+      infiniteJukeboxSettings,
       volume,
       isMuted,
       playTrack,
@@ -834,6 +846,11 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
       toggleShuffle: () => setShuffleEnabled((value) => !value),
       setBackdropMode,
       setCacheBudgetMb,
+      setInfiniteJukeboxSettings: (updates) =>
+        setInfiniteJukeboxSettingsState((current) => ({
+          ...current,
+          ...updates,
+        })),
       setVolume: (value) =>
         setVolumeState(() => {
           const next = clamp(value, 0, 1);
@@ -876,6 +893,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
       explicitQueueTrackIds,
       infiniteLoopAvailability,
       infiniteLoopAnalysis,
+      infiniteJukeboxSettings,
       isMuted,
       isPlaying,
       pinnedTrackIds,

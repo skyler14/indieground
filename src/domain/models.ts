@@ -112,6 +112,16 @@ export interface TrackLoopAnalysis {
   beats: LoopBeat[];
 }
 
+export interface InfiniteJukeboxSettings {
+  baseBranchChance: number;
+  branchChanceRamp: number;
+  maxBranchChance: number;
+  leadSeconds: number;
+  minJumpSeconds: number;
+  maxDestinationsPerPoint: number;
+  forceLastBranch: boolean;
+}
+
 export interface AlbumRelease {
   id: string;
   title: string;

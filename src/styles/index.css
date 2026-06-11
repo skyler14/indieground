@@ -1085,9 +1085,9 @@ input {
   position: absolute;
   left: 0;
   right: 0;
-  top: -0.18rem;
+  top: 1.16rem;
   z-index: 2;
-  height: 0.75rem;
+  height: 0.65rem;
   pointer-events: none;
 }
 
@@ -1098,12 +1098,13 @@ input {
 }
 
 .player-branch-marker {
-  bottom: 0.05rem;
+  top: 0;
   width: 0;
   height: 0;
   border-left: 0.16rem solid transparent;
   border-right: 0.16rem solid transparent;
-  border-bottom: 0.24rem solid rgba(255, 248, 235, 0.5);
+  border-bottom: 0;
+  border-top: 0.24rem solid rgba(255, 248, 235, 0.5);
   pointer-events: auto;
   filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.72));
 }
@@ -1111,12 +1112,12 @@ input {
 .player-branch-marker:hover,
 .player-branch-marker:focus-visible,
 .player-branch-marker-hovered {
-  border-bottom-color: var(--theme-colors-accent);
+  border-top-color: var(--theme-colors-accent);
   filter: drop-shadow(0 0 7px var(--theme-colors-accent));
 }
 
 .player-branch-destination {
-  bottom: 0;
+  top: 0;
   width: 0.38rem;
   height: 0.38rem;
   border-radius: 999px;
@@ -2139,6 +2140,56 @@ input {
 
 .settings-preset-card-static {
   cursor: default;
+}
+
+.settings-control-stack {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.setting-slider-row,
+.setting-toggle-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.65rem 1rem;
+  align-items: center;
+  border: 1px solid rgba(255, 248, 235, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 248, 235, 0.03);
+  padding: 0.9rem 1rem;
+}
+
+.setting-slider-row span,
+.setting-toggle-row span {
+  display: grid;
+  gap: 0.18rem;
+  min-width: 0;
+}
+
+.setting-slider-row small,
+.setting-toggle-row small {
+  color: var(--theme-colors-muted);
+}
+
+.setting-slider-row em {
+  min-width: 4.5rem;
+  color: var(--theme-colors-accent);
+  font-style: normal;
+  font-weight: 700;
+  text-align: right;
+}
+
+.setting-slider-row input[type="range"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  accent-color: var(--theme-colors-accent);
+}
+
+.setting-toggle-row input[type="checkbox"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--theme-colors-accent);
 }
 
 .settings-source-list {

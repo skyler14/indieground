@@ -905,7 +905,13 @@ export const DownloadsPage = () => {
 };
 
 export const SettingsPage = () => {
-  const { backdropMode, cacheBudgetMb, setBackdropMode } = usePlayback();
+  const {
+    backdropMode,
+    cacheBudgetMb,
+    infiniteJukeboxSettings,
+    setBackdropMode,
+    setInfiniteJukeboxSettings,
+  } = usePlayback();
   const {
     defaultPolicy,
     describeSourceConnection,
@@ -915,7 +921,7 @@ export const SettingsPage = () => {
     updateSourcePolicy,
   } = useSourcePreferences();
   const { sources } = useLocalLibrary();
-  const [settingsView, setSettingsView] = useState<"defaults" | "sources" | "session">("defaults");
+  const [settingsView, setSettingsView] = useState<"defaults" | "sources" | "session" | "jukebox">("defaults");
   const configurableSources = useMemo(
     () => sources.filter((source) => source.kind !== "public-manifest"),
     [sources],
@@ -940,6 +946,7 @@ export const SettingsPage = () => {
             { key: "defaults", title: "Import defaults", body: "Global cache and data behavior." },
             { key: "sources", title: "Source hooks", body: "Per-source remote and mounted behavior." },
             { key: "session", title: "Playback surface", body: "Backdrop and session posture." },
+            { key: "jukebox", title: "Infinite jukebox", body: "Branching, timing, and hop-point visibility." },
           ].map((item) => (
             <button
               key={item.key}
@@ -1095,6 +1102,130 @@ export const SettingsPage = () => {
                       <small>{item.body}</small>
                     </div>
                   ))}
+                </div>
+              </>
+            ) : null}
+
+            {settingsView === "jukebox" ? (
+              <>
+                <div className="settings-detail-head">
+                  <div>
+                    <p className="eyebrow">Infinite jukebox</p>
+                    <h2 className="text-2xl font-semibold">Playable branch behavior</h2>
+                  </div>
+                  <Chip color="accent" variant="soft">
+                    {Math.round(infiniteJukeboxSettings.baseBranchChance * 100)}-{Math.round(infiniteJukeboxSettings.maxBranchChance * 100)}%
+                  </Chip>
+                </div>
+
+                <div className="settings-control-stack">
+                  <label className="setting-slider-row">
+                    <span>
+                      <strong>Base jump chance</strong>
+                      <small>How likely a valid branch is when loop mode starts or after a jump.</small>
+                    </span>
+                    <em>{Math.round(infiniteJukeboxSettings.baseBranchChance * 100)}%</em>
+                    <input
+                      max={1}
+                      min={0}
+                      step={0.01}
+                      type="range"
+                      value={infiniteJukeboxSettings.baseBranchChance}
+                      onChange={(event) => setInfiniteJukeboxSettings({ baseBranchChance: Number(event.target.value) })}
+                    />
+                  </label>
+
+                  <label className="setting-slider-row">
+                    <span>
+                      <strong>Chance ramp</strong>
+                      <small>How much the jump chance rises each eligible beat that does not jump.</small>
+                    </span>
+                    <em>+{Math.round(infiniteJukeboxSettings.branchChanceRamp * 100)}%</em>
+                    <input
+                      max={0.2}
+                      min={0}
+                      step={0.002}
+                      type="range"
+                      value={infiniteJukeboxSettings.branchChanceRamp}
+                      onChange={(event) => setInfiniteJukeboxSettings({ branchChanceRamp: Number(event.target.value) })}
+                    />
+                  </label>
+
+                  <label className="setting-slider-row">
+                    <span>
+                      <strong>Maximum jump chance</strong>
+                      <small>Upper bound after the ramp builds up.</small>
+                    </span>
+                    <em>{Math.round(infiniteJukeboxSettings.maxBranchChance * 100)}%</em>
+                    <input
+                      max={1}
+                      min={0.05}
+                      step={0.01}
+                      type="range"
+                      value={infiniteJukeboxSettings.maxBranchChance}
+                      onChange={(event) => setInfiniteJukeboxSettings({ maxBranchChance: Number(event.target.value) })}
+                    />
+                  </label>
+
+                  <label className="setting-slider-row">
+                    <span>
+                      <strong>Minimum hop distance</strong>
+                      <small>Filters tiny local skips out of both playback and the seek-bar markers.</small>
+                    </span>
+                    <em>{infiniteJukeboxSettings.minJumpSeconds.toFixed(0)}s</em>
+                    <input
+                      max={90}
+                      min={0}
+                      step={1}
+                      type="range"
+                      value={infiniteJukeboxSettings.minJumpSeconds}
+                      onChange={(event) => setInfiniteJukeboxSettings({ minJumpSeconds: Number(event.target.value) })}
+                    />
+                  </label>
+
+                  <label className="setting-slider-row">
+                    <span>
+                      <strong>Timing lead</strong>
+                      <small>How early the planner prepares a branch before the beat boundary.</small>
+                    </span>
+                    <em>{Math.round(infiniteJukeboxSettings.leadSeconds * 1000)} ms</em>
+                    <input
+                      max={0.2}
+                      min={0.005}
+                      step={0.005}
+                      type="range"
+                      value={infiniteJukeboxSettings.leadSeconds}
+                      onChange={(event) => setInfiniteJukeboxSettings({ leadSeconds: Number(event.target.value) })}
+                    />
+                  </label>
+
+                  <label className="setting-slider-row">
+                    <span>
+                      <strong>Shown destinations</strong>
+                      <small>Caps alternatives per branch point, keeping the bar readable.</small>
+                    </span>
+                    <em>{infiniteJukeboxSettings.maxDestinationsPerPoint}</em>
+                    <input
+                      max={8}
+                      min={1}
+                      step={1}
+                      type="range"
+                      value={infiniteJukeboxSettings.maxDestinationsPerPoint}
+                      onChange={(event) => setInfiniteJukeboxSettings({ maxDestinationsPerPoint: Number(event.target.value) })}
+                    />
+                  </label>
+
+                  <label className="setting-toggle-row">
+                    <span>
+                      <strong>Force final branch</strong>
+                      <small>When enabled, the final viable branch point always jumps instead of only using chance.</small>
+                    </span>
+                    <input
+                      checked={infiniteJukeboxSettings.forceLastBranch}
+                      type="checkbox"
+                      onChange={(event) => setInfiniteJukeboxSettings({ forceLastBranch: event.target.checked })}
+                    />
+                  </label>
                 </div>
               </>
             ) : null}

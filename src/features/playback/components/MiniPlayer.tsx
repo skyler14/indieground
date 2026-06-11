@@ -2,6 +2,7 @@ import { Button, Chip } from "@heroui/react";
 import { Pause, Pin, Play, Radio, RotateCcw, RotateCw, SkipBack, SkipForward, Volume2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { usePlayback } from "../PlaybackProvider";
+import { getAllowedBranchDestinations } from "../infinite-jukebox/runner";
 import { RepeatModeButton } from "./RepeatModeButton";
 
 const formatTime = (ms: number) => {
@@ -33,6 +34,7 @@ export const MiniPlayer = () => {
     cycleRepeatMode,
     currentTrack,
     durationMs,
+    infiniteJukeboxSettings,
     infiniteLoopAnalysis,
     infiniteLoopAvailability,
     isMuted,
@@ -70,12 +72,12 @@ export const MiniPlayer = () => {
 
     const durationSeconds = durationMs / 1000;
     return infiniteLoopAnalysis.beats
-      .filter((beat) => beat.branchIndices.length > 0)
+      .filter((beat) => getAllowedBranchDestinations(infiniteLoopAnalysis, beat, infiniteJukeboxSettings).length > 0)
       .map((beat) => ({
         beat,
         left: Math.min(100, Math.max(0, (beat.startSeconds / durationSeconds) * 100)),
       }));
-  }, [durationMs, infiniteLoopAnalysis]);
+  }, [durationMs, infiniteJukeboxSettings, infiniteLoopAnalysis]);
   const hoveredDestinations = useMemo(() => {
     if (hoveredBranchIndex === null || !infiniteLoopAnalysis?.beats.length || !durationMs) {
       return [];
@@ -84,14 +86,12 @@ export const MiniPlayer = () => {
     const branch = infiniteLoopAnalysis.beats[hoveredBranchIndex];
     const durationSeconds = durationMs / 1000;
 
-    return (branch?.branchIndices ?? [])
-      .map((branchIndex) => infiniteLoopAnalysis.beats[branchIndex])
-      .filter((beat): beat is NonNullable<typeof beat> => Boolean(beat))
+    return (branch ? getAllowedBranchDestinations(infiniteLoopAnalysis, branch, infiniteJukeboxSettings) : [])
       .map((beat) => ({
         beat,
         left: Math.min(100, Math.max(0, (beat.startSeconds / durationSeconds) * 100)),
       }));
-  }, [durationMs, hoveredBranchIndex, infiniteLoopAnalysis]);
+  }, [durationMs, hoveredBranchIndex, infiniteJukeboxSettings, infiniteLoopAnalysis]);
 
   useEffect(() => {
     const readModifierStep = (event: KeyboardEvent) => {
