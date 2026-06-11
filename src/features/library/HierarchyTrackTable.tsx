@@ -2,6 +2,7 @@ import { Chip } from "@heroui/react";
 import { AlertTriangle, ChevronDown, ChevronRight, CloudDownload, Eye, EyeOff, Settings2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ImportBehaviorPolicy, UnifiedTrack } from "../../domain/models";
+import { AppContextMenu, AppContextMenuItem, AppContextMenuSeparator } from "../layout/AppContextMenu";
 import { policyPresets, useSourcePreferences } from "./SourcePreferencesProvider";
 import { usePlayback } from "../playback/PlaybackProvider";
 import { useLocalLibrary } from "./LocalLibraryProvider";
@@ -308,7 +309,7 @@ export const HierarchyTrackTable = ({
   const [scrollTop, setScrollTop] = useState(0);
   const selectedTrackIdSet = useMemo(() => new Set(selectedTrackIds), [selectedTrackIds]);
   const sourceIssueIdSet = useMemo(() => new Set(sourceIssueIds), [sourceIssueIds]);
-  const [openBranchMenuKey, setOpenBranchMenuKey] = useState<string | null>(null);
+  const [branchMenu, setBranchMenu] = useState<{ key: string; x: number; y: number } | null>(null);
   const branchMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -339,7 +340,7 @@ export const HierarchyTrackTable = ({
   }, [scrollTop, visibleRows]);
 
   useEffect(() => {
-    if (!openBranchMenuKey) {
+    if (!branchMenu) {
       return;
     }
 
@@ -354,12 +355,12 @@ export const HierarchyTrackTable = ({
         return;
       }
 
-      setOpenBranchMenuKey(null);
+      setBranchMenu(null);
     };
 
     document.addEventListener("mousedown", handlePointerDown);
     return () => document.removeEventListener("mousedown", handlePointerDown);
-  }, [openBranchMenuKey]);
+  }, [branchMenu]);
 
   const toggleRowSelection = (trackIds: string[]) => {
     if (!onSelectionChange) {
@@ -388,7 +389,7 @@ export const HierarchyTrackTable = ({
       updateSourcePolicy(row.sourceId, nextPolicy);
     }
 
-    setOpenBranchMenuKey(null);
+    setBranchMenu(null);
   };
 
   const downloadBranchNow = (row: LibraryVisibleRow) => {
@@ -399,7 +400,7 @@ export const HierarchyTrackTable = ({
       updateSourcePolicy(row.sourceId, policyPresets["keep-offline"]);
     }
 
-    setOpenBranchMenuKey(null);
+    setBranchMenu(null);
   };
 
   const renameSource = async (row: LibraryVisibleRow) => {
@@ -415,7 +416,7 @@ export const HierarchyTrackTable = ({
     }
 
     await updateRegisteredSource({ name: nextName, sourceId: row.sourceId });
-    setOpenBranchMenuKey(null);
+    setBranchMenu(null);
   };
 
   const removeSource = async (row: LibraryVisibleRow) => {
@@ -428,7 +429,7 @@ export const HierarchyTrackTable = ({
     }
 
     await removeRegisteredSource(row.sourceId);
-    setOpenBranchMenuKey(null);
+    setBranchMenu(null);
   };
 
   if (!visibleRows.length) {
@@ -543,7 +544,7 @@ export const HierarchyTrackTable = ({
                 className="library-table-row-action"
                 onContextMenu={(event) => {
                   event.preventDefault();
-                  setOpenBranchMenuKey(row.key);
+                  setBranchMenu({ key: row.key, x: event.clientX, y: event.clientY });
                 }}
                 onClick={() =>
                   setOpenKeys((current) => {
@@ -572,7 +573,7 @@ export const HierarchyTrackTable = ({
                 </div>
                 <div className="library-table-size">{row.sizeLabel}</div>
               </button>
-              <div ref={openBranchMenuKey === row.key ? branchMenuRef : undefined} className="library-table-actions">
+              <div className="library-table-actions">
                 {row.kind === "source" && row.sourceId && sourceIssueIdSet.has(row.sourceId) ? (
                   <button
                     aria-label="Repair source URL"
@@ -585,52 +586,67 @@ export const HierarchyTrackTable = ({
                 ) : null}
                 <button
                   aria-label={`Open ${row.kind} actions`}
-                  className={`library-table-icon-button ${openBranchMenuKey === row.key ? "library-table-icon-button-active" : ""}`}
+                  className={`library-table-icon-button ${branchMenu?.key === row.key ? "library-table-icon-button-active" : ""}`}
                   type="button"
-                  onClick={() => setOpenBranchMenuKey((current) => (current === row.key ? null : row.key))}
+                  onMouseDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    if (branchMenu?.key === row.key) {
+                      setBranchMenu(null);
+                      return;
+                    }
+
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    setBranchMenu({ key: row.key, x: bounds.right - 220, y: bounds.bottom + 6 });
+                  }}
                 >
                   <Settings2 size={15} />
                 </button>
-                {openBranchMenuKey === row.key ? (
-                  <div className="library-row-menu">
-                    <button className="library-row-menu-item" type="button" onClick={() => applyBranchPreset(row, "low-data")}>
+                {branchMenu?.key === row.key ? (
+                  <AppContextMenu
+                    className="library-row-menu"
+                    maxHeight={520}
+                    menuRef={branchMenuRef}
+                    width={220}
+                    x={branchMenu.x}
+                    y={branchMenu.y}
+                  >
+                    <AppContextMenuItem onClick={() => applyBranchPreset(row, "low-data")}>
                       Low data
-                    </button>
-                    <button className="library-row-menu-item" type="button" onClick={() => applyBranchPreset(row, "smart-cache")}>
+                    </AppContextMenuItem>
+                    <AppContextMenuItem onClick={() => applyBranchPreset(row, "smart-cache")}>
                       Smart cache
-                    </button>
-                    <button className="library-row-menu-item" type="button" onClick={() => applyBranchPreset(row, "keep-offline")}>
+                    </AppContextMenuItem>
+                    <AppContextMenuItem onClick={() => applyBranchPreset(row, "keep-offline")}>
                       Keep offline
-                    </button>
-                    <button className="library-row-menu-item" type="button" onClick={() => downloadBranchNow(row)}>
+                    </AppContextMenuItem>
+                    <AppContextMenuItem onClick={() => downloadBranchNow(row)}>
                       Download all
-                    </button>
-                    <button className="library-row-menu-item" type="button" onClick={() => applyBranchPreset(row, "stream-only")}>
+                    </AppContextMenuItem>
+                    <AppContextMenuItem onClick={() => applyBranchPreset(row, "stream-only")}>
                       Prefer sync / stream
-                    </button>
-                    <button
-                      className="library-row-menu-item"
-                      type="button"
+                    </AppContextMenuItem>
+                    <AppContextMenuSeparator />
+                    <AppContextMenuItem
                       onClick={() => {
                         if (row.visibilityScope) {
                           setLibraryScopeVisible(row.visibilityScope, rowHidden);
                         }
-                        setOpenBranchMenuKey(null);
+                        setBranchMenu(null);
                       }}
                     >
                       {rowHidden ? "Show in library" : "Hide from library"}
-                    </button>
+                    </AppContextMenuItem>
                     {row.kind === "source" ? (
                       <>
-                        <button className="library-row-menu-item" type="button" onClick={() => void renameSource(row)}>
+                        <AppContextMenuItem onClick={() => void renameSource(row)}>
                           Rename / merge group
-                        </button>
-                        <button className="library-row-menu-item" type="button" onClick={() => void removeSource(row)}>
+                        </AppContextMenuItem>
+                        <AppContextMenuItem destructive onClick={() => void removeSource(row)}>
                           Remove source
-                        </button>
+                        </AppContextMenuItem>
                       </>
                     ) : null}
-                  </div>
+                  </AppContextMenu>
                 ) : null}
               </div>
             </div>

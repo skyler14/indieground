@@ -3,7 +3,6 @@ import {
   Archive,
   Check,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   CloudDownload,
   ListMusic,
@@ -16,6 +15,13 @@ import {
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { sourceKindLabel } from "../../domain/library";
 import type { Track, UnifiedTrack } from "../../domain/models";
+import {
+  AppContextMenu,
+  AppContextMenuItem,
+  AppContextMenuLabel,
+  AppContextMenuSeparator,
+  AppContextSubmenu,
+} from "../layout/AppContextMenu";
 import { usePlayback } from "../playback/PlaybackProvider";
 import { useLocalLibrary } from "./LocalLibraryProvider";
 import { METADATA_PREFETCH_VERSION } from "./remote-metadata-prefetch";
@@ -730,44 +736,38 @@ export const ProgressiveTrackList = ({ items, playlistId }: ProgressiveTrackList
       </div>
 
       {columnMenu ? (
-        <div
-          ref={columnMenuRef}
+        <AppContextMenu
+          menuRef={columnMenuRef}
           className="track-column-menu"
-          role="menu"
-          style={{
-            left: Math.min(columnMenu.x, window.innerWidth - 240),
-            top: Math.min(columnMenu.y, window.innerHeight - 430),
-          }}
+          maxHeight={420}
+          scrollable
+          width={230}
+          x={columnMenu.x}
+          y={columnMenu.y}
         >
-          <div className="track-column-menu-title">Library columns</div>
+          <AppContextMenuLabel>Library columns</AppContextMenuLabel>
           {columns.map((column) => {
             const selected = visibleColumnIds.includes(column.id);
             return (
-              <button
+              <AppContextMenuItem
                 key={column.id}
-                className="track-column-menu-item"
-                role="menuitemcheckbox"
-                type="button"
-                aria-checked={selected}
+                checked={selected}
                 onClick={() => toggleColumn(column.id)}
               >
-                <span className="track-column-menu-check">{selected ? <Check size={14} /> : null}</span>
-                <span>{column.label}</span>
-              </button>
+                {column.label}
+              </AppContextMenuItem>
             );
           })}
-        </div>
+        </AppContextMenu>
       ) : null}
 
       {trackMenu ? (
-        <div
-          ref={trackMenuRef}
+        <AppContextMenu
+          menuRef={trackMenuRef}
           className="track-row-context-menu"
-          role="menu"
-          style={{
-            left: Math.min(trackMenu.x, window.innerWidth - 280),
-            top: Math.min(trackMenu.y, window.innerHeight - 480),
-          }}
+          width={260}
+          x={trackMenu.x}
+          y={trackMenu.y}
         >
           {(() => {
             const targetTracks = tracksForIds(trackMenu.trackIds);
@@ -781,114 +781,88 @@ export const ProgressiveTrackList = ({ items, playlistId }: ProgressiveTrackList
 
             return (
               <>
-                <button
-                  className="track-row-menu-item"
-                  type="button"
+                <AppContextMenuItem
+                  icon={<CloudDownload size={15} />}
                   onClick={() => {
                     setPinnedTracks(trackMenu.trackIds, !allPinned);
                     setTrackMenu(null);
                   }}
                 >
-                  <CloudDownload size={15} />
                   {allPinned ? "Stop storing locally" : "Cache locally"}
-                </button>
-                <div className="track-row-menu-item track-row-menu-parent">
-                  <span>
-                    <ListMusic size={15} />
-                    Playlist
-                  </span>
-                  <ChevronRight size={14} />
-                  <div className="track-row-submenu">
+                </AppContextMenuItem>
+                <AppContextSubmenu icon={<ListMusic size={15} />} label="Playlist">
                     {playlists.map((playlist) => (
-                      <button
+                      <AppContextMenuItem
                         key={playlist.id}
-                        className="track-row-menu-item"
-                        type="button"
                         onClick={() => {
                           addTracksToPlaylist(playlist.id, trackMenu.trackIds);
                           setTrackMenu(null);
                         }}
                       >
                         {playlist.title}
-                      </button>
+                      </AppContextMenuItem>
                     ))}
-                    <button className="track-row-menu-item" type="button" onClick={() => createPlaylistFromSelection(trackMenu.trackIds)}>
+                    <AppContextMenuItem onClick={() => createPlaylistFromSelection(trackMenu.trackIds)}>
                       New playlist...
-                    </button>
-                  </div>
-                </div>
+                    </AppContextMenuItem>
+                </AppContextSubmenu>
                 {playlistId ? (
-                  <button
-                    className="track-row-menu-item"
-                    type="button"
+                  <AppContextMenuItem
+                    icon={<Trash2 size={15} />}
                     onClick={() => {
                       removeTracksFromPlaylist(playlistId, trackMenu.trackIds);
                       setTrackMenu(null);
                     }}
                   >
-                    <Trash2 size={15} />
                     Remove from playlist
-                  </button>
+                  </AppContextMenuItem>
                 ) : null}
-                <button
-                  className="track-row-menu-item"
-                  type="button"
+                <AppContextMenuItem
+                  icon={<ListPlus size={15} />}
                   onClick={() => {
                     playNext(targetTracks);
                     setTrackMenu(null);
                   }}
                 >
-                  <ListPlus size={15} />
                   Play next
-                </button>
-                <button
-                  className="track-row-menu-item"
-                  type="button"
+                </AppContextMenuItem>
+                <AppContextMenuItem
+                  icon={<ListPlus size={15} />}
                   onClick={() => {
                     addToQueue(targetTracks);
                     setTrackMenu(null);
                   }}
                 >
-                  <ListPlus size={15} />
                   Add to queue
-                </button>
-                <button
-                  className="track-row-menu-item"
-                  type="button"
+                </AppContextMenuItem>
+                <AppContextMenuItem
+                  icon={<Archive size={15} />}
                   onClick={() => {
                     setTracksArchived(trackMenu.trackIds, !anyArchived);
                     setTrackMenu(null);
                   }}
                 >
-                  <Archive size={15} />
                   {anyArchived ? "Unarchive" : "Archive"}
-                </button>
-                <div className="track-row-menu-separator" />
-                <div className="track-row-menu-item track-row-menu-parent">
-                  <span>
-                    <Check size={15} />
-                    Select all
-                  </span>
-                  <ChevronRight size={14} />
-                  <div className="track-row-submenu">
-                    <button className="track-row-menu-item" type="button" onClick={selectAllVisible}>
+                </AppContextMenuItem>
+                <AppContextMenuSeparator />
+                <AppContextSubmenu icon={<Check size={15} />} label="Select all">
+                    <AppContextMenuItem onClick={selectAllVisible}>
                       All visible
-                    </button>
-                    <button className="track-row-menu-item" type="button" onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "artist")}>
+                    </AppContextMenuItem>
+                    <AppContextMenuItem onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "artist")}>
                       By artist
-                    </button>
-                    <button className="track-row-menu-item" type="button" onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "album")}>
+                    </AppContextMenuItem>
+                    <AppContextMenuItem onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "album")}>
                       By album
-                    </button>
-                    <button className="track-row-menu-item" type="button" onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "albumArtist")}>
+                    </AppContextMenuItem>
+                    <AppContextMenuItem onClick={() => applySelectionGroup({ canonicalId: "", availability: [], resolvedSource: "local-cache", track: firstTrack }, "albumArtist")}>
                       By album artist
-                    </button>
-                  </div>
-                </div>
+                    </AppContextMenuItem>
+                </AppContextSubmenu>
               </>
             );
           })()}
-        </div>
+        </AppContextMenu>
       ) : null}
     </div>
   );
