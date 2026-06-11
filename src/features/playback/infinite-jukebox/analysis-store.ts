@@ -10,6 +10,7 @@ interface CachedLoopAnalysisRecord {
 
 interface EnsureLoopAnalysisOptions {
   resolveTrackBlob: (trackId: string) => Promise<Blob>;
+  resolveTrackStreamCandidates?: (trackId: string) => Promise<string[]>;
 }
 
 interface WorkerFailureMessage {
@@ -151,6 +152,34 @@ const loadTrackBlob = async (track: Track, resolveTrackBlob: (trackId: string) =
   return response.blob();
 };
 
+const loadResolvableTrackBlob = async (track: Track, options: EnsureLoopAnalysisOptions) => {
+  if (track.localOnly) {
+    return options.resolveTrackBlob(track.id);
+  }
+
+  const candidates = options.resolveTrackStreamCandidates
+    ? await options.resolveTrackStreamCandidates(track.id)
+    : [track.streamUrl].filter(Boolean);
+
+  for (const candidate of candidates) {
+    if (!/^https?:\/\//i.test(candidate) && !candidate.startsWith("blob:")) {
+      continue;
+    }
+
+    try {
+      const response = await fetch(candidate);
+
+      if (response.ok) {
+        return response.blob();
+      }
+    } catch {
+      // Try the next resolved candidate.
+    }
+  }
+
+  return loadTrackBlob(track, options.resolveTrackBlob);
+};
+
 const buildLoopAnalysis = async (track: Track, options: EnsureLoopAnalysisOptions) => {
   const precomputedAnalysis = await fetchPrecomputedAnalysis(track).catch(() => null);
 
@@ -163,7 +192,7 @@ const buildLoopAnalysis = async (track: Track, options: EnsureLoopAnalysisOption
     });
   }
 
-  const blob = await loadTrackBlob(track, options.resolveTrackBlob);
+  const blob = await loadResolvableTrackBlob(track, options);
   const decoded = await decodeAudioBlobForLoopAnalysis(blob);
 
   return runWorkerAnalysis({

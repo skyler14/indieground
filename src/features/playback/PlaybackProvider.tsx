@@ -9,7 +9,7 @@ import {
 } from "react";
 import { playbackSession, tracks } from "../../domain/mock-data";
 import { sourceOriginLabel } from "../../domain/library";
-import type { RepeatMode, SourceKind, Track } from "../../domain/models";
+import type { RepeatMode, SourceKind, Track, TrackLoopAnalysis } from "../../domain/models";
 import { appTheme } from "../../theme/app-theme";
 import { useLocalLibrary } from "../library/LocalLibraryProvider";
 import { ensureTrackLoopAnalysis } from "./infinite-jukebox/analysis-store";
@@ -37,6 +37,7 @@ interface PlaybackContextValue {
   pinnedTrackIds: string[];
   sourceStatus: string;
   infiniteLoopAvailability: InfiniteLoopAvailability;
+  infiniteLoopAnalysis: TrackLoopAnalysis | null;
   volume: number;
   isMuted: boolean;
   playTrack: (track: Track, queue?: Track[]) => void;
@@ -125,6 +126,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
   const [cacheBudgetMb, setCacheBudgetMb] = useState(1024);
   const [pinnedTrackIds, setPinnedTrackIds] = useState<string[]>(["cache-signal-06"]);
   const [infiniteLoopAvailability, setInfiniteLoopAvailability] = useState<InfiniteLoopAvailability>("idle");
+  const [infiniteLoopAnalysis, setInfiniteLoopAnalysis] = useState<TrackLoopAnalysis | null>(null);
   const [volume, setVolumeState] = useState(0.72);
   const [isMuted, setIsMuted] = useState(false);
   const lastAudibleVolumeRef = useRef(0.72);
@@ -466,18 +468,20 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
         infiniteLoopDebounceRef.current = null;
       }
       setInfiniteLoopAvailability("idle");
+      setInfiniteLoopAnalysis(null);
       infiniteLoopPlannerRef.current = null;
       return;
     }
 
     let active = true;
     setInfiniteLoopAvailability("idle");
+    setInfiniteLoopAnalysis(null);
     infiniteLoopPlannerRef.current = null;
 
     infiniteLoopDebounceRef.current = window.setTimeout(() => {
       setInfiniteLoopAvailability("analyzing");
 
-      void ensureTrackLoopAnalysis(currentTrack, { resolveTrackBlob }).then((analysis) => {
+      void ensureTrackLoopAnalysis(currentTrack, { resolveTrackBlob, resolveTrackStreamCandidates }).then((analysis) => {
         if (!active) {
           return;
         }
@@ -490,6 +494,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
         const planner = new InfiniteBeatPlanner(analysis);
         planner.syncToTime(audioRef.current?.currentTime ?? 0);
         infiniteLoopPlannerRef.current = planner;
+        setInfiniteLoopAnalysis(analysis);
         setInfiniteLoopAvailability("ready");
       });
     }, 1000);
@@ -510,6 +515,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
     currentTrack.streamUrl,
     repeatMode,
     resolveTrackBlob,
+    resolveTrackStreamCandidates,
   ]);
 
   useEffect(() => {
@@ -792,6 +798,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
       pinnedTrackIds,
       sourceStatus,
       infiniteLoopAvailability,
+      infiniteLoopAnalysis,
       volume,
       isMuted,
       playTrack,
@@ -868,6 +875,7 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
       durationMs,
       explicitQueueTrackIds,
       infiniteLoopAvailability,
+      infiniteLoopAnalysis,
       isMuted,
       isPlaying,
       pinnedTrackIds,

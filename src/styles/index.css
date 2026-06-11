@@ -1064,15 +1064,62 @@ input {
 }
 
 .player-progress {
+  position: relative;
   min-width: 0;
   grid-column: 1 / -1;
 }
 
 .player-progress-input {
+  position: relative;
+  z-index: 1;
   width: 100%;
   margin: 0;
   accent-color: var(--theme-colors-accent);
   background: transparent;
+}
+
+.player-branch-markers {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -0.18rem;
+  z-index: 2;
+  height: 0.75rem;
+  pointer-events: none;
+}
+
+.player-branch-marker,
+.player-branch-destination {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.player-branch-marker {
+  bottom: 0.05rem;
+  width: 0;
+  height: 0;
+  border-left: 0.16rem solid transparent;
+  border-right: 0.16rem solid transparent;
+  border-bottom: 0.24rem solid rgba(255, 248, 235, 0.5);
+  pointer-events: auto;
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.72));
+}
+
+.player-branch-marker:hover,
+.player-branch-marker:focus-visible,
+.player-branch-marker-hovered {
+  border-bottom-color: var(--theme-colors-accent);
+  filter: drop-shadow(0 0 7px var(--theme-colors-accent));
+}
+
+.player-branch-destination {
+  bottom: 0;
+  width: 0.38rem;
+  height: 0.38rem;
+  border-radius: 999px;
+  background: var(--theme-colors-accent);
+  box-shadow: 0 0 12px var(--theme-colors-accent), 0 0 26px var(--theme-colors-accentCool);
+  pointer-events: none;
 }
 
 @media (max-width: 767px) {

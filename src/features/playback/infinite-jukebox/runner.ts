@@ -68,16 +68,13 @@ export class InfiniteBeatPlanner {
       return null;
     }
 
-    const nextSequentialIndex = this.currentBeatIndex + 1;
-    const seedIndex = nextSequentialIndex < this.analysis.beats.length ? nextSequentialIndex : 0;
-    const seedBeat = this.analysis.beats[seedIndex];
+    const nextSequentialIndex = this.currentBeatIndex + 1 < this.analysis.beats.length ? this.currentBeatIndex + 1 : 0;
+    let nextIndex = nextSequentialIndex;
 
-    let nextIndex = seedBeat.index;
-
-    if (seedBeat.branchIndices.length > 0 && this.shouldBranch(seedBeat.index)) {
-      const offset = this.neighborOffsets[seedBeat.index] % seedBeat.branchIndices.length;
-      nextIndex = seedBeat.branchIndices[offset];
-      this.neighborOffsets[seedBeat.index] = offset + 1;
+    if (currentBeat.branchIndices.length > 0 && this.shouldBranch(currentBeat.index)) {
+      const offset = this.neighborOffsets[currentBeat.index] % currentBeat.branchIndices.length;
+      nextIndex = currentBeat.branchIndices[offset];
+      this.neighborOffsets[currentBeat.index] = offset + 1;
     }
 
     const seekTargetSeconds = nextIndex === nextSequentialIndex ? null : this.analysis.beats[nextIndex]?.startSeconds ?? 0;

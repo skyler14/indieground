@@ -33,6 +33,7 @@ export const MiniPlayer = () => {
     cycleRepeatMode,
     currentTrack,
     durationMs,
+    infiniteLoopAnalysis,
     infiniteLoopAvailability,
     isMuted,
     isPlaying,
@@ -53,6 +54,7 @@ export const MiniPlayer = () => {
   } = usePlayback();
 
   const [modifierStepSeconds, setModifierStepSeconds] = useState(10);
+  const [hoveredBranchIndex, setHoveredBranchIndex] = useState<number | null>(null);
   const modifierStepMs = modifierStepSeconds * 1000;
   const seekLabels = useMemo(
     () => ({
@@ -61,6 +63,35 @@ export const MiniPlayer = () => {
     }),
     [modifierStepSeconds],
   );
+  const branchMarkers = useMemo(() => {
+    if (!infiniteLoopAnalysis?.beats.length || !durationMs) {
+      return [];
+    }
+
+    const durationSeconds = durationMs / 1000;
+    return infiniteLoopAnalysis.beats
+      .filter((beat) => beat.branchIndices.length > 0)
+      .map((beat) => ({
+        beat,
+        left: Math.min(100, Math.max(0, (beat.startSeconds / durationSeconds) * 100)),
+      }));
+  }, [durationMs, infiniteLoopAnalysis]);
+  const hoveredDestinations = useMemo(() => {
+    if (hoveredBranchIndex === null || !infiniteLoopAnalysis?.beats.length || !durationMs) {
+      return [];
+    }
+
+    const branch = infiniteLoopAnalysis.beats[hoveredBranchIndex];
+    const durationSeconds = durationMs / 1000;
+
+    return (branch?.branchIndices ?? [])
+      .map((branchIndex) => infiniteLoopAnalysis.beats[branchIndex])
+      .filter((beat): beat is NonNullable<typeof beat> => Boolean(beat))
+      .map((beat) => ({
+        beat,
+        left: Math.min(100, Math.max(0, (beat.startSeconds / durationSeconds) * 100)),
+      }));
+  }, [durationMs, hoveredBranchIndex, infiniteLoopAnalysis]);
 
   useEffect(() => {
     const readModifierStep = (event: KeyboardEvent) => {
@@ -159,6 +190,32 @@ export const MiniPlayer = () => {
   return (
     <div className="player-dock">
       <div className="player-progress">
+        {branchMarkers.length ? (
+          <div className="player-branch-markers" aria-label="Infinite jukebox branch points">
+            {hoveredDestinations.map(({ beat, left }) => (
+              <span
+                key={`dest:${beat.index}`}
+                aria-hidden="true"
+                className="player-branch-destination"
+                style={{ left: `${left}%` }}
+              />
+            ))}
+            {branchMarkers.map(({ beat, left }) => (
+              <button
+                key={beat.index}
+                aria-label={`Branch point ${beat.index + 1}, ${beat.branchIndices.length} destinations`}
+                className={`player-branch-marker ${hoveredBranchIndex === beat.index ? "player-branch-marker-hovered" : ""}`}
+                style={{ left: `${left}%` }}
+                title={`${beat.branchIndices.length} possible jumps`}
+                type="button"
+                onMouseEnter={() => setHoveredBranchIndex(beat.index)}
+                onMouseLeave={() => setHoveredBranchIndex(null)}
+                onFocus={() => setHoveredBranchIndex(beat.index)}
+                onBlur={() => setHoveredBranchIndex(null)}
+              />
+            ))}
+          </div>
+        ) : null}
         <input
           aria-label="Seek playback"
           className="player-progress-input"
