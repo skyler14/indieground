@@ -6,6 +6,8 @@
   font-family: "Space Grotesk", "Avenir Next", "Segoe UI Variable", sans-serif;
   background: var(--theme-colors-background);
   color: var(--theme-text-primary);
+  --app-z-menu: 10000;
+  --app-z-submenu: 10001;
 }
 
 * {
@@ -400,7 +402,7 @@ input {
 
 .track-column-menu {
   position: fixed;
-  z-index: 80;
+  z-index: var(--app-z-menu);
   display: grid;
   width: 230px;
   max-height: min(420px, calc(100vh - 24px));
@@ -543,7 +545,7 @@ input {
 
 .track-row-context-menu {
   position: fixed;
-  z-index: 90;
+  z-index: var(--app-z-menu);
   display: grid;
   width: 260px;
   border: 1px solid var(--theme-colors-border);
@@ -583,6 +585,7 @@ input {
 
 .track-row-submenu {
   position: absolute;
+  z-index: var(--app-z-submenu);
   top: -0.45rem;
   left: calc(100% + 0.35rem);
   display: none;
@@ -1908,7 +1911,7 @@ input {
   position: absolute;
   top: calc(100% + 0.45rem);
   right: 0;
-  z-index: 12;
+  z-index: var(--app-z-menu);
   display: grid;
   gap: 0.35rem;
   min-width: 180px;
