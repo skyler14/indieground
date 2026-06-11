@@ -1,4 +1,4 @@
-import type { Track, TrackLoopAnalysis } from "../../../domain/models";
+import type { InfiniteJukeboxSettings, Track, TrackLoopAnalysis } from "../../../domain/models";
 import { LOOP_ANALYSIS_STORE, openLocalLibraryDatabase } from "../../library/local-library-db";
 import { decodeAudioBlobForLoopAnalysis } from "./audio-analysis-utils";
 import type { SpotifyLikeAnalysis } from "./graph-builder";
@@ -9,6 +9,7 @@ interface CachedLoopAnalysisRecord {
 }
 
 interface EnsureLoopAnalysisOptions {
+  graphSettings?: Pick<InfiniteJukeboxSettings, "centralityExclusionRadiusBeats">;
   resolveTrackBlob: (trackId: string) => Promise<Blob>;
   resolveTrackStreamCandidates?: (trackId: string) => Promise<string[]>;
 }
@@ -75,6 +76,7 @@ const getAnalysisWorker = () => {
 const runWorkerAnalysis = (payload: {
   durationSeconds: number;
   format: TrackLoopAnalysis["format"];
+  graphOptions?: EnsureLoopAnalysisOptions["graphSettings"];
   sampleRate?: number;
   samples?: Float32Array;
   spotifyAnalysis?: SpotifyLikeAnalysis;
@@ -89,6 +91,7 @@ const runWorkerAnalysis = (payload: {
       {
         durationSeconds: payload.durationSeconds,
         format: payload.format,
+        graphOptions: payload.graphOptions,
         id,
         sampleRate: payload.sampleRate,
         samples: payload.samples?.buffer,
@@ -118,7 +121,9 @@ const saveCachedLoopAnalysis = async (analysis: TrackLoopAnalysis) => {
   db.close();
 };
 
-const getTrackKey = (track: Track) => track.contentHash ?? track.id;
+const getTrackBaseKey = (track: Track) => track.contentHash ?? track.id;
+const getTrackKey = (track: Track, options: EnsureLoopAnalysisOptions) =>
+  `${getTrackBaseKey(track)}:loop-v2:centrality-radius-${Math.max(0, Math.round(options.graphSettings?.centralityExclusionRadiusBeats ?? 2))}`;
 
 const fetchPrecomputedAnalysis = async (track: Track) => {
   if (!track.analysisUrl || track.analysisFormat !== "spotify-audio-analysis") {
@@ -180,15 +185,16 @@ const loadResolvableTrackBlob = async (track: Track, options: EnsureLoopAnalysis
   return loadTrackBlob(track, options.resolveTrackBlob);
 };
 
-const buildLoopAnalysis = async (track: Track, options: EnsureLoopAnalysisOptions) => {
+const buildLoopAnalysis = async (track: Track, options: EnsureLoopAnalysisOptions, trackKey: string) => {
   const precomputedAnalysis = await fetchPrecomputedAnalysis(track).catch(() => null);
 
   if (precomputedAnalysis) {
     return runWorkerAnalysis({
       durationSeconds: track.duration,
       format: "spotify-audio-analysis",
+      graphOptions: options.graphSettings,
       spotifyAnalysis: precomputedAnalysis,
-      trackKey: getTrackKey(track),
+      trackKey,
     });
   }
 
@@ -198,14 +204,15 @@ const buildLoopAnalysis = async (track: Track, options: EnsureLoopAnalysisOption
   return runWorkerAnalysis({
     durationSeconds: decoded.durationSeconds || track.duration,
     format: "indie-fast-v1",
+    graphOptions: options.graphSettings,
     sampleRate: decoded.sampleRate,
     samples: decoded.samples,
-    trackKey: getTrackKey(track),
+    trackKey,
   });
 };
 
 export const ensureTrackLoopAnalysis = async (track: Track, options: EnsureLoopAnalysisOptions) => {
-  const trackKey = getTrackKey(track);
+  const trackKey = getTrackKey(track, options);
 
   if (memoryCache.has(trackKey)) {
     return memoryCache.get(trackKey) ?? null;
@@ -230,7 +237,7 @@ export const ensureTrackLoopAnalysis = async (track: Track, options: EnsureLoopA
     }
 
     try {
-      const analysis = await buildLoopAnalysis(track, options);
+      const analysis = await buildLoopAnalysis(track, options, trackKey);
       memoryCache.set(trackKey, analysis);
       await saveCachedLoopAnalysis(analysis);
       return analysis;

@@ -1,4 +1,4 @@
-import type { InfiniteJukeboxSettings, LoopBeat, TrackLoopAnalysis } from "../../../domain/models";
+import type { InfiniteJukeboxSettings, LoopBeat, LoopBranch, TrackLoopAnalysis } from "../../../domain/models";
 
 export const DEFAULT_INFINITE_JUKEBOX_SETTINGS: InfiniteJukeboxSettings = {
   baseBranchChance: 0.18,
@@ -8,6 +8,7 @@ export const DEFAULT_INFINITE_JUKEBOX_SETTINGS: InfiniteJukeboxSettings = {
   maxBranchChance: 0.5,
   maxDestinationsPerPoint: 4,
   minJumpSeconds: 8,
+  centralityExclusionRadiusBeats: 2,
 };
 
 export interface InfiniteBeatAdvance {
@@ -26,6 +27,7 @@ const normalizeSettings = (settings?: Partial<InfiniteJukeboxSettings>): Infinit
   leadSeconds: Math.max(0.005, settings?.leadSeconds ?? DEFAULT_INFINITE_JUKEBOX_SETTINGS.leadSeconds),
   maxDestinationsPerPoint: Math.max(1, Math.round(settings?.maxDestinationsPerPoint ?? DEFAULT_INFINITE_JUKEBOX_SETTINGS.maxDestinationsPerPoint)),
   minJumpSeconds: Math.max(0, settings?.minJumpSeconds ?? DEFAULT_INFINITE_JUKEBOX_SETTINGS.minJumpSeconds),
+  centralityExclusionRadiusBeats: Math.max(0, Math.round(settings?.centralityExclusionRadiusBeats ?? DEFAULT_INFINITE_JUKEBOX_SETTINGS.centralityExclusionRadiusBeats)),
 });
 
 const resolveSettings = (settings?: Partial<InfiniteJukeboxSettings>) => {
@@ -42,18 +44,43 @@ export const getAllowedBranchDestinations = (
   settings?: Partial<InfiniteJukeboxSettings>,
 ) => {
   const resolvedSettings = resolveSettings(settings);
+  const branches = getAllowedBranches(analysis, beat, resolvedSettings);
 
-  return beat.branchIndices
+  return branches
+    .map((branch) => analysis.beats[branch.destinationBeatIndex])
+    .filter((candidate): candidate is LoopBeat => Boolean(candidate));
+};
+
+const buildLegacyBranches = (analysis: TrackLoopAnalysis, beat: LoopBeat): LoopBranch[] =>
+  beat.branchIndices
     .map((branchIndex) => analysis.beats[branchIndex])
-    .filter((candidate): candidate is LoopBeat => {
-      if (!candidate) {
+    .filter((candidate): candidate is LoopBeat => Boolean(candidate))
+    .map((candidate) => ({
+      destinationBeatIndex: candidate.index,
+      destinationStartSeconds: candidate.startSeconds,
+      distance: Number.POSITIVE_INFINITY,
+      score: 0,
+      sourceBeatIndex: beat.index,
+      sourceStartSeconds: beat.startSeconds,
+    }));
+
+const getAllowedBranches = (
+  analysis: TrackLoopAnalysis,
+  beat: LoopBeat,
+  settings: InfiniteJukeboxSettings,
+) =>
+  (beat.branches?.length ? beat.branches : buildLegacyBranches(analysis, beat))
+    .filter((branch) => {
+      const destination = analysis.beats[branch.destinationBeatIndex];
+
+      if (!destination) {
         return false;
       }
 
-      return Math.abs(candidate.startSeconds - beat.startSeconds) >= resolvedSettings.minJumpSeconds;
+      return Math.abs(branch.destinationStartSeconds - branch.sourceStartSeconds) >= settings.minJumpSeconds;
     })
-    .slice(0, resolvedSettings.maxDestinationsPerPoint);
-};
+    .sort((left, right) => right.score - left.score || left.distance - right.distance)
+    .slice(0, settings.maxDestinationsPerPoint);
 
 const findBeatIndexAtTime = (analysis: TrackLoopAnalysis, playheadSeconds: number) => {
   let low = 0;
@@ -124,15 +151,16 @@ export class InfiniteBeatPlanner {
     const nextSequentialIndex = this.currentBeatIndex + 1 < this.analysis.beats.length ? this.currentBeatIndex + 1 : 0;
     let nextIndex = nextSequentialIndex;
 
-    const destinations = getAllowedBranchDestinations(this.analysis, currentBeat, this.settings);
+    const branches = getAllowedBranches(this.analysis, currentBeat, this.settings);
 
-    if (destinations.length > 0 && this.shouldBranch(currentBeat.index)) {
-      const offset = this.neighborOffsets[currentBeat.index] % destinations.length;
-      nextIndex = destinations[offset].index;
+    if (branches.length > 0 && this.shouldBranch(currentBeat.index)) {
+      const offset = this.neighborOffsets[currentBeat.index] % branches.length;
+      nextIndex = branches[offset].destinationBeatIndex;
       this.neighborOffsets[currentBeat.index] = offset + 1;
     }
 
-    const seekTargetSeconds = nextIndex === nextSequentialIndex ? null : this.analysis.beats[nextIndex]?.startSeconds ?? 0;
+    const branch = branches.find((candidate) => candidate.destinationBeatIndex === nextIndex);
+    const seekTargetSeconds = nextIndex === nextSequentialIndex ? null : branch?.destinationStartSeconds ?? this.analysis.beats[nextIndex]?.startSeconds ?? 0;
     this.currentBeatIndex = clampIndex(nextIndex, this.analysis.beats.length - 1);
     return { nextIndex: this.currentBeatIndex, seekTargetSeconds };
   }

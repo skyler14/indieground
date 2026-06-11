@@ -1215,6 +1215,22 @@ export const SettingsPage = () => {
                     />
                   </label>
 
+                  <label className="setting-slider-row">
+                    <span>
+                      <strong>Hub exclusion radius</strong>
+                      <small>Removes branch pairs around over-connected beats so the graph stays sparse.</small>
+                    </span>
+                    <em>{infiniteJukeboxSettings.centralityExclusionRadiusBeats} beats</em>
+                    <input
+                      max={12}
+                      min={0}
+                      step={1}
+                      type="range"
+                      value={infiniteJukeboxSettings.centralityExclusionRadiusBeats}
+                      onChange={(event) => setInfiniteJukeboxSettings({ centralityExclusionRadiusBeats: Number(event.target.value) })}
+                    />
+                  </label>
+
                   <label className="setting-toggle-row">
                     <span>
                       <strong>Force final branch</strong>

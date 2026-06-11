@@ -94,10 +94,20 @@ export interface Track {
   externalStream?: ExternalStreamReference;
 }
 
+export interface LoopBranch {
+  destinationBeatIndex: number;
+  destinationStartSeconds: number;
+  distance: number;
+  score: number;
+  sourceBeatIndex: number;
+  sourceStartSeconds: number;
+}
+
 export interface LoopBeat {
   index: number;
   startSeconds: number;
   durationSeconds: number;
+  branches: LoopBranch[];
   branchIndices: number[];
 }
 
@@ -119,6 +129,7 @@ export interface InfiniteJukeboxSettings {
   leadSeconds: number;
   minJumpSeconds: number;
   maxDestinationsPerPoint: number;
+  centralityExclusionRadiusBeats: number;
   forceLastBranch: boolean;
 }
 

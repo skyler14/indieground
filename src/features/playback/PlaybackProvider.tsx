@@ -486,7 +486,13 @@ export const PlaybackProvider = ({ children }: PropsWithChildren) => {
     infiniteLoopDebounceRef.current = window.setTimeout(() => {
       setInfiniteLoopAvailability("analyzing");
 
-      void ensureTrackLoopAnalysis(currentTrack, { resolveTrackBlob, resolveTrackStreamCandidates }).then((analysis) => {
+      void ensureTrackLoopAnalysis(currentTrack, {
+        graphSettings: {
+          centralityExclusionRadiusBeats: infiniteJukeboxSettings.centralityExclusionRadiusBeats,
+        },
+        resolveTrackBlob,
+        resolveTrackStreamCandidates,
+      }).then((analysis) => {
         if (!active) {
           return;
         }

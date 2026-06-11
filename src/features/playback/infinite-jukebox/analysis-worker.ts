@@ -1,10 +1,11 @@
 import type { LoopAnalysisFormat, TrackLoopAnalysis } from "../../../domain/models";
-import { buildInfiniteBeatGraph, type SpotifyLikeAnalysis } from "./graph-builder";
+import { buildInfiniteBeatGraph, type GraphBuildOptions, type SpotifyLikeAnalysis } from "./graph-builder";
 import { buildSyntheticSpotifyAnalysis } from "./synthetic-analysis";
 
 interface AnalyzeMessage {
   durationSeconds: number;
   format: LoopAnalysisFormat;
+  graphOptions?: GraphBuildOptions;
   id: string;
   sampleRate?: number;
   samples?: ArrayBuffer;
@@ -29,8 +30,9 @@ const buildTrackLoopAnalysis = (
   trackKey: string,
   durationSeconds: number,
   analysis: SpotifyLikeAnalysis,
+  graphOptions?: GraphBuildOptions,
 ) => {
-  const graph = buildInfiniteBeatGraph(analysis);
+  const graph = buildInfiniteBeatGraph(analysis, graphOptions);
 
   return {
     beatCount: graph.beatCount,
@@ -58,7 +60,7 @@ self.onmessage = (event: MessageEvent<AnalyzeMessage>) => {
     }
 
     const result = {
-      analysis: buildTrackLoopAnalysis(data.format, data.trackKey, data.durationSeconds, analysis),
+      analysis: buildTrackLoopAnalysis(data.format, data.trackKey, data.durationSeconds, analysis, data.graphOptions),
       id: data.id,
       ok: true,
     } satisfies AnalyzeSuccessMessage;

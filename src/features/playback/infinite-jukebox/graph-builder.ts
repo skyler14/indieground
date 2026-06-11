@@ -32,6 +32,12 @@ interface GraphBuildResult {
   lastBranchPoint: number;
 }
 
+export interface GraphBuildOptions {
+  centralityExclusionRadiusBeats?: number;
+}
+
+const MAX_BRANCH_DISTANCE = 58;
+
 interface Edge {
   dest: BeatQuantum;
   distance: number;
@@ -258,9 +264,10 @@ const preprocessTrack = (track: TrackContainer) => {
   connectAllOverlappingSegments(track.analysis.tatums, track.analysis.segments);
 };
 
-const calculateNearestNeighbors = (track: TrackContainer) => {
+const calculateNearestNeighbors = (track: TrackContainer, options: GraphBuildOptions = {}) => {
   const maxBranches = 4;
-  const maxBranchThreshold = 80;
+  const maxBranchThreshold = MAX_BRANCH_DISTANCE;
+  const centralityExclusionRadiusBeats = Math.max(0, Math.round(options.centralityExclusionRadiusBeats ?? 2));
   let nextEdgeId = 0;
 
   const beats = track.analysis.beats;
@@ -335,6 +342,52 @@ const calculateNearestNeighbors = (track: TrackContainer) => {
     }
 
     return branchableBeats;
+  };
+
+  const pruneCentralityHubs = () => {
+    if (centralityExclusionRadiusBeats <= 0 || beats.length < 16) {
+      return;
+    }
+
+    const inboundCounts = new Array(beats.length).fill(0);
+
+    for (const beat of beats) {
+      for (const neighbor of beat.neighbors) {
+        inboundCounts[neighbor.dest.which] += 1;
+      }
+    }
+
+    const sortedCounts = [...inboundCounts].sort((left, right) => left - right);
+    const centralityThreshold = Math.max(
+      3,
+      sortedCounts[Math.floor(sortedCounts.length * 0.9)] ?? 0,
+    );
+    const hubIndices = inboundCounts
+      .map((count, index) => ({ count, index }))
+      .filter(({ count }) => count >= centralityThreshold)
+      .map(({ index }) => index);
+
+    if (!hubIndices.length) {
+      return;
+    }
+
+    const excluded = new Set<number>();
+
+    for (const hubIndex of hubIndices) {
+      for (
+        let index = Math.max(0, hubIndex - centralityExclusionRadiusBeats);
+        index <= Math.min(beats.length - 1, hubIndex + centralityExclusionRadiusBeats);
+        index += 1
+      ) {
+        excluded.add(index);
+      }
+    }
+
+    for (const beat of beats) {
+      beat.neighbors = beat.neighbors.filter(
+        (neighbor) => !excluded.has(beat.which) && !excluded.has(neighbor.dest.which),
+      );
+    }
   };
 
   const longestBackwardBranchPercent = () => {
@@ -475,6 +528,7 @@ const calculateNearestNeighbors = (track: TrackContainer) => {
       insertBestBackwardBranch(threshold, 55);
     }
 
+    pruneCentralityHubs();
     calculateReachability();
     const lastBranchPoint = findBestLastBeat();
     filterOutBadBranches(lastBranchPoint);
@@ -484,13 +538,21 @@ const calculateNearestNeighbors = (track: TrackContainer) => {
   return dynamicCalculateNearestNeighbors();
 };
 
-export const buildInfiniteBeatGraph = (analysis: SpotifyLikeAnalysis): GraphBuildResult => {
+export const buildInfiniteBeatGraph = (analysis: SpotifyLikeAnalysis, options: GraphBuildOptions = {}): GraphBuildResult => {
   const track = cloneAnalysis(analysis);
   preprocessTrack(track);
-  const lastBranchPoint = calculateNearestNeighbors(track);
+  const lastBranchPoint = calculateNearestNeighbors(track, options);
   const beats = track.analysis.beats.map(
     (beat) =>
       ({
+        branches: beat.neighbors.map((neighbor) => ({
+          destinationBeatIndex: neighbor.dest.which,
+          destinationStartSeconds: neighbor.dest.start,
+          distance: neighbor.distance,
+          score: Math.max(0, Math.min(1, 1 - neighbor.distance / MAX_BRANCH_DISTANCE)),
+          sourceBeatIndex: beat.which,
+          sourceStartSeconds: beat.start,
+        })),
         branchIndices: beat.neighbors.map((neighbor) => neighbor.dest.which),
         durationSeconds: beat.duration,
         index: beat.which,
