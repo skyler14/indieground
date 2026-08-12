@@ -1,0 +1,25 @@
+{
+  "name": "Indieground",
+  "short_name": "Indieground",
+  "description": "A bring-your-own-music progressive web player with modular sources, sync, and bounded cache.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#141312",
+  "theme_color": "#141312",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
